@@ -252,13 +252,19 @@ export default function ChannelsPage() {
   const [waAccountIdInput, setWaAccountIdInput] = useState("");
   const [waAccessTokenInput, setWaAccessTokenInput] = useState("");
   const [isSavingWaStoreChannel, setIsSavingWaStoreChannel] = useState(false);
-  const [waStoreNotice, setWaStoreNotice] = useState<string | null>(null);
+  const [waStoreNotice, setWaStoreNotice] = useState<{
+    message: string;
+    savedAccountId: string;
+  } | null>(null);
   const [waStoreError, setWaStoreError] = useState<string | null>(null);
 
   const [igAccountIdInput, setIgAccountIdInput] = useState("");
   const [igAccessTokenInput, setIgAccessTokenInput] = useState("");
   const [isSavingIgStoreChannel, setIsSavingIgStoreChannel] = useState(false);
-  const [igStoreNotice, setIgStoreNotice] = useState<string | null>(null);
+  const [igStoreNotice, setIgStoreNotice] = useState<{
+    message: string;
+    savedAccountId: string;
+  } | null>(null);
   const [igStoreError, setIgStoreError] = useState<string | null>(null);
 
   const hasHandledShopifyRedirectRef = useRef(false);
@@ -503,14 +509,23 @@ export default function ChannelsPage() {
         });
       }
 
+      const savedAccountId =
+        payload.storeChannel.externalAccountId ?? externalAccountId;
+
       if (isWhatsApp) {
+        setWaAccountIdInput(savedAccountId);
         setWaAccessTokenInput("");
-        setWaStoreNotice(t.dashboard.channels.whatsappSection.saveSuccessNotice);
+        setWaStoreNotice({
+          message: t.dashboard.channels.whatsappSection.saveSuccessNotice,
+          savedAccountId,
+        });
       } else {
+        setIgAccountIdInput(savedAccountId);
         setIgAccessTokenInput("");
-        setIgStoreNotice(
-          t.dashboard.channels.instagramSection.saveSuccessNotice
-        );
+        setIgStoreNotice({
+          message: t.dashboard.channels.instagramSection.saveSuccessNotice,
+          savedAccountId,
+        });
       }
     } catch {
       if (isWhatsApp) {
@@ -1788,7 +1803,114 @@ export default function ChannelsPage() {
           </div>
         </div>
 
-        {/* Per-store WhatsApp credentials form (`store_channels`) */}
+        {/* Server configuration status */}
+        {isLoadingMeta ? (
+          <div className="mt-4 flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-500">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            <span>{t.dashboard.channels.loading}</span>
+          </div>
+        ) : (
+          <div
+            className={`mt-4 rounded-xl border p-4 ${
+              metaStatus?.configured
+                ? "border-emerald-200 bg-emerald-50/60"
+                : "border-amber-200 bg-amber-50/60"
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span
+                className={`text-xs font-semibold ${
+                  metaStatus?.configured ? "text-emerald-950" : "text-amber-950"
+                }`}
+              >
+                {t.dashboard.channels.whatsappSection.statusTitle}
+              </span>
+              {metaStatus?.graphVersion && (
+                <span className="rounded-md bg-white px-2 py-0.5 font-mono text-[11px] font-medium text-slate-700 ring-1 ring-slate-200">
+                  {t.dashboard.channels.whatsappSection.graphVersionLabel}:{" "}
+                  {metaStatus.graphVersion}
+                </span>
+              )}
+            </div>
+
+            <p
+              className={`mt-1 text-xs leading-relaxed ${
+                metaStatus?.configured ? "text-emerald-900" : "text-amber-900"
+              }`}
+            >
+              {metaStatus?.configured
+                ? t.dashboard.channels.whatsappSection.configuredDesc
+                : t.dashboard.channels.whatsappSection.missingConfigDesc}
+            </p>
+
+            <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              {[
+                {
+                  key: "phone_id",
+                  label: t.dashboard.channels.whatsappSection.phoneIdEnvLabel,
+                  ok: Boolean(metaStatus?.hasPhoneNumberId),
+                  detail: metaStatus?.phoneNumberIdPreview ?? null,
+                },
+                {
+                  key: "access_token",
+                  label:
+                    t.dashboard.channels.whatsappSection.accessTokenEnvLabel,
+                  ok: Boolean(metaStatus?.hasAccessToken),
+                  detail: null,
+                },
+                {
+                  key: "verify_token",
+                  label:
+                    t.dashboard.channels.whatsappSection.verifyTokenEnvLabel,
+                  ok: Boolean(metaStatus?.hasVerifyToken),
+                  detail: null,
+                },
+                {
+                  key: "app_secret",
+                  label: t.dashboard.channels.whatsappSection.appSecretEnvLabel,
+                  ok: Boolean(metaStatus?.hasAppSecret),
+                  detail: null,
+                },
+              ].map((envItem) => (
+                <div
+                  key={envItem.key}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/90 bg-white px-3 py-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <code className="block truncate font-mono text-[11px] font-semibold text-slate-800">
+                      {envItem.label}
+                    </code>
+                    {envItem.detail && (
+                      <span className="font-mono text-[10px] text-slate-500">
+                        {envItem.detail}
+                      </span>
+                    )}
+                  </div>
+                  <span
+                    className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset ${
+                      envItem.ok
+                        ? "bg-emerald-50 text-emerald-700 ring-emerald-200"
+                        : "bg-amber-50 text-amber-800 ring-amber-200"
+                    }`}
+                  >
+                    {envItem.ok ? (
+                      <Check className="h-3 w-3" aria-hidden="true" />
+                    ) : (
+                      <AlertCircle className="h-3 w-3" aria-hidden="true" />
+                    )}
+                    <span>
+                      {envItem.ok
+                        ? t.dashboard.channels.whatsappSection.envLoaded
+                        : t.dashboard.channels.whatsappSection.envMissing}
+                    </span>
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Per-store WhatsApp credentials form (`store_channels`) — below credential status */}
         <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
@@ -1800,13 +1922,13 @@ export default function ChannelsPage() {
               </p>
             </div>
 
-            {metaStatus?.storeChannels?.whatsapp?.maskedAccessToken && (
+            {metaStatus?.storeChannels?.whatsapp?.externalAccountId && (
               <div className="flex flex-wrap items-center gap-2 rounded-lg border border-emerald-200 bg-white px-2.5 py-1 text-xs">
                 <span className="font-medium text-slate-600">
-                  {t.dashboard.channels.whatsappSection.savedTokenLabel}:
+                  {t.dashboard.channels.whatsappSection.savedAccountIdLabel}:
                 </span>
                 <code className="font-mono font-semibold text-emerald-800">
-                  {metaStatus.storeChannels.whatsapp.maskedAccessToken}
+                  {metaStatus.storeChannels.whatsapp.externalAccountId}
                 </code>
               </div>
             )}
@@ -1941,123 +2063,26 @@ export default function ChannelsPage() {
           {waStoreNotice && (
             <div
               role="status"
-              className="mt-3 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-800"
+              className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-900"
             >
-              <CheckCircle2
-                className="h-4 w-4 shrink-0 text-emerald-600"
-                aria-hidden="true"
-              />
-              <span>{waStoreNotice}</span>
+              <span className="flex items-center gap-2">
+                <CheckCircle2
+                  className="h-4 w-4 shrink-0 text-emerald-600"
+                  aria-hidden="true"
+                />
+                <span>{waStoreNotice.message}</span>
+              </span>
+              <span>
+                <strong>
+                  {t.dashboard.channels.whatsappSection.savedAccountIdLabel}:
+                </strong>{" "}
+                <code className="rounded bg-white px-1.5 py-0.5 font-mono font-semibold text-emerald-900 ring-1 ring-emerald-200">
+                  {waStoreNotice.savedAccountId}
+                </code>
+              </span>
             </div>
           )}
         </div>
-
-        {/* Server configuration status */}
-        {isLoadingMeta ? (
-          <div className="mt-4 flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-500">
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-            <span>{t.dashboard.channels.loading}</span>
-          </div>
-        ) : (
-          <div
-            className={`mt-4 rounded-xl border p-4 ${
-              metaStatus?.configured
-                ? "border-emerald-200 bg-emerald-50/60"
-                : "border-amber-200 bg-amber-50/60"
-            }`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span
-                className={`text-xs font-semibold ${
-                  metaStatus?.configured ? "text-emerald-950" : "text-amber-950"
-                }`}
-              >
-                {t.dashboard.channels.whatsappSection.statusTitle}
-              </span>
-              {metaStatus?.graphVersion && (
-                <span className="rounded-md bg-white px-2 py-0.5 font-mono text-[11px] font-medium text-slate-700 ring-1 ring-slate-200">
-                  {t.dashboard.channels.whatsappSection.graphVersionLabel}:{" "}
-                  {metaStatus.graphVersion}
-                </span>
-              )}
-            </div>
-
-            <p
-              className={`mt-1 text-xs leading-relaxed ${
-                metaStatus?.configured ? "text-emerald-900" : "text-amber-900"
-              }`}
-            >
-              {metaStatus?.configured
-                ? t.dashboard.channels.whatsappSection.configuredDesc
-                : t.dashboard.channels.whatsappSection.missingConfigDesc}
-            </p>
-
-            <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
-              {[
-                {
-                  key: "phone_id",
-                  label: t.dashboard.channels.whatsappSection.phoneIdEnvLabel,
-                  ok: Boolean(metaStatus?.hasPhoneNumberId),
-                  detail: metaStatus?.phoneNumberIdPreview ?? null,
-                },
-                {
-                  key: "access_token",
-                  label:
-                    t.dashboard.channels.whatsappSection.accessTokenEnvLabel,
-                  ok: Boolean(metaStatus?.hasAccessToken),
-                  detail: null,
-                },
-                {
-                  key: "verify_token",
-                  label:
-                    t.dashboard.channels.whatsappSection.verifyTokenEnvLabel,
-                  ok: Boolean(metaStatus?.hasVerifyToken),
-                  detail: null,
-                },
-                {
-                  key: "app_secret",
-                  label: t.dashboard.channels.whatsappSection.appSecretEnvLabel,
-                  ok: Boolean(metaStatus?.hasAppSecret),
-                  detail: null,
-                },
-              ].map((envItem) => (
-                <div
-                  key={envItem.key}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/90 bg-white px-3 py-2 text-xs"
-                >
-                  <div className="min-w-0">
-                    <code className="block truncate font-mono text-[11px] font-semibold text-slate-800">
-                      {envItem.label}
-                    </code>
-                    {envItem.detail && (
-                      <span className="font-mono text-[10px] text-slate-500">
-                        {envItem.detail}
-                      </span>
-                    )}
-                  </div>
-                  <span
-                    className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset ${
-                      envItem.ok
-                        ? "bg-emerald-50 text-emerald-700 ring-emerald-200"
-                        : "bg-amber-50 text-amber-800 ring-amber-200"
-                    }`}
-                  >
-                    {envItem.ok ? (
-                      <Check className="h-3 w-3" aria-hidden="true" />
-                    ) : (
-                      <AlertCircle className="h-3 w-3" aria-hidden="true" />
-                    )}
-                    <span>
-                      {envItem.ok
-                        ? t.dashboard.channels.whatsappSection.envLoaded
-                        : t.dashboard.channels.whatsappSection.envMissing}
-                    </span>
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
 
         {/* Copyable Meta Unified Webhook URL */}
         <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/80 p-4">
@@ -2168,7 +2193,133 @@ export default function ChannelsPage() {
           </div>
         </div>
 
-        {/* Per-store Instagram credentials form (`store_channels`) */}
+        {/* Instagram server configuration status */}
+        {isLoadingMeta ? (
+          <div className="mt-4 flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-500">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            <span>{t.dashboard.channels.loading}</span>
+          </div>
+        ) : (
+          <div
+            className={`mt-4 rounded-xl border p-4 ${
+              metaStatus?.instagram?.configured
+                ? "border-emerald-200 bg-emerald-50/60"
+                : "border-amber-200 bg-amber-50/60"
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span
+                className={`text-xs font-semibold ${
+                  metaStatus?.instagram?.configured
+                    ? "text-emerald-950"
+                    : "text-amber-950"
+                }`}
+              >
+                {t.dashboard.channels.instagramSection.statusTitle}
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {metaStatus?.instagram?.configured &&
+                  metaStatus.instagram.apiHost && (
+                    <span className="rounded-md bg-white px-2 py-0.5 font-mono text-[11px] font-medium text-pink-700 ring-1 ring-pink-200">
+                      {metaStatus.instagram.apiHost.replace("https://", "")}
+                    </span>
+                  )}
+                {(metaStatus?.instagram?.graphVersion ||
+                  metaStatus?.graphVersion) && (
+                  <span className="rounded-md bg-white px-2 py-0.5 font-mono text-[11px] font-medium text-slate-700 ring-1 ring-slate-200">
+                    {t.dashboard.channels.instagramSection.graphVersionLabel}:{" "}
+                    {metaStatus?.instagram?.graphVersion ??
+                      metaStatus?.graphVersion}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <p
+              className={`mt-1 text-xs leading-relaxed ${
+                metaStatus?.instagram?.configured
+                  ? "text-emerald-900"
+                  : "text-amber-900"
+              }`}
+            >
+              {metaStatus?.instagram?.configured
+                ? t.dashboard.channels.instagramSection.configuredDesc
+                : t.dashboard.channels.instagramSection.missingConfigDesc}
+            </p>
+
+            <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+              {[
+                {
+                  key: "ig_access_token",
+                  label:
+                    t.dashboard.channels.instagramSection.accessTokenEnvLabel,
+                  ok: Boolean(metaStatus?.instagram?.hasAccessToken),
+                  detail:
+                    metaStatus?.instagram?.tokenMode === "instagram_login"
+                      ? "IGA · graph.instagram.com"
+                      : metaStatus?.instagram?.tokenMode === "facebook_login"
+                        ? "graph.facebook.com"
+                        : null,
+                },
+                {
+                  key: "ig_verify_token",
+                  label:
+                    t.dashboard.channels.instagramSection.verifyTokenEnvLabel,
+                  ok: Boolean(
+                    metaStatus?.instagram?.hasVerifyToken ??
+                      metaStatus?.hasVerifyToken
+                  ),
+                  detail: null,
+                },
+                {
+                  key: "ig_app_secret",
+                  label: t.dashboard.channels.instagramSection.appSecretEnvLabel,
+                  ok: Boolean(
+                    metaStatus?.instagram?.hasAppSecret ??
+                      metaStatus?.hasAppSecret
+                  ),
+                  detail: null,
+                },
+              ].map((envItem) => (
+                <div
+                  key={envItem.key}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/90 bg-white px-3 py-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <code className="block truncate font-mono text-[11px] font-semibold text-slate-800">
+                      {envItem.label}
+                    </code>
+                    {envItem.detail && (
+                      <span className="font-mono text-[10px] text-slate-500">
+                        {envItem.detail}
+                      </span>
+                    )}
+                  </div>
+                  <span
+                    className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset ${
+                      envItem.ok
+                        ? "bg-emerald-50 text-emerald-700 ring-emerald-200"
+                        : "bg-amber-50 text-amber-800 ring-amber-200"
+                    }`}
+                  >
+                    {envItem.ok ? (
+                      <Check className="h-3 w-3" aria-hidden="true" />
+                    ) : (
+                      <AlertCircle className="h-3 w-3" aria-hidden="true" />
+                    )}
+                    <span>
+                      {envItem.ok
+                        ? t.dashboard.channels.instagramSection.envLoaded
+                        : t.dashboard.channels.instagramSection.envMissing}
+                    </span>
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Per-store Instagram credentials form (`store_channels`) — below credential status */}
         <div className="mt-4 rounded-xl border border-pink-200 bg-pink-50/40 p-4">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
@@ -2180,13 +2331,13 @@ export default function ChannelsPage() {
               </p>
             </div>
 
-            {metaStatus?.storeChannels?.instagram?.maskedAccessToken && (
+            {metaStatus?.storeChannels?.instagram?.externalAccountId && (
               <div className="flex flex-wrap items-center gap-2 rounded-lg border border-pink-200 bg-white px-2.5 py-1 text-xs">
                 <span className="font-medium text-slate-600">
-                  {t.dashboard.channels.instagramSection.savedTokenLabel}:
+                  {t.dashboard.channels.instagramSection.savedAccountIdLabel}:
                 </span>
                 <code className="font-mono font-semibold text-pink-800">
-                  {metaStatus.storeChannels.instagram.maskedAccessToken}
+                  {metaStatus.storeChannels.instagram.externalAccountId}
                 </code>
               </div>
             )}
@@ -2321,142 +2472,26 @@ export default function ChannelsPage() {
           {igStoreNotice && (
             <div
               role="status"
-              className="mt-3 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-800"
+              className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-900"
             >
-              <CheckCircle2
-                className="h-4 w-4 shrink-0 text-emerald-600"
-                aria-hidden="true"
-              />
-              <span>{igStoreNotice}</span>
+              <span className="flex items-center gap-2">
+                <CheckCircle2
+                  className="h-4 w-4 shrink-0 text-emerald-600"
+                  aria-hidden="true"
+                />
+                <span>{igStoreNotice.message}</span>
+              </span>
+              <span>
+                <strong>
+                  {t.dashboard.channels.instagramSection.savedAccountIdLabel}:
+                </strong>{" "}
+                <code className="rounded bg-white px-1.5 py-0.5 font-mono font-semibold text-emerald-900 ring-1 ring-emerald-200">
+                  {igStoreNotice.savedAccountId}
+                </code>
+              </span>
             </div>
           )}
         </div>
-
-        {/* Instagram server configuration status */}
-        {isLoadingMeta ? (
-          <div className="mt-4 flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-500">
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-            <span>{t.dashboard.channels.loading}</span>
-          </div>
-        ) : (
-          <div
-            className={`mt-4 rounded-xl border p-4 ${
-              metaStatus?.instagram?.configured
-                ? "border-emerald-200 bg-emerald-50/60"
-                : "border-amber-200 bg-amber-50/60"
-            }`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span
-                className={`text-xs font-semibold ${
-                  metaStatus?.instagram?.configured
-                    ? "text-emerald-950"
-                    : "text-amber-950"
-                }`}
-              >
-                {t.dashboard.channels.instagramSection.statusTitle}
-              </span>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {metaStatus?.instagram?.configured &&
-                  metaStatus.instagram.apiHost && (
-                    <span className="rounded-md bg-white px-2 py-0.5 font-mono text-[11px] font-medium text-pink-700 ring-1 ring-pink-200">
-                      {metaStatus.instagram.apiHost.replace("https://", "")}
-                    </span>
-                  )}
-                {(metaStatus?.instagram?.graphVersion ||
-                  metaStatus?.graphVersion) && (
-                  <span className="rounded-md bg-white px-2 py-0.5 font-mono text-[11px] font-medium text-slate-700 ring-1 ring-slate-200">
-                    {t.dashboard.channels.instagramSection.graphVersionLabel}:{" "}
-                    {metaStatus?.instagram?.graphVersion ??
-                      metaStatus?.graphVersion}
-                  </span>
-                )}
-              </div>
-            </div>
-
-            <p
-              className={`mt-1 text-xs leading-relaxed ${
-                metaStatus?.instagram?.configured
-                  ? "text-emerald-900"
-                  : "text-amber-900"
-              }`}
-            >
-              {metaStatus?.instagram?.configured
-                ? t.dashboard.channels.instagramSection.configuredDesc
-                : t.dashboard.channels.instagramSection.missingConfigDesc}
-            </p>
-
-            <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
-              {[
-                {
-                  key: "ig_access_token",
-                  label:
-                    t.dashboard.channels.instagramSection.accessTokenEnvLabel,
-                  ok: Boolean(metaStatus?.instagram?.hasAccessToken),
-                  detail:
-                    metaStatus?.instagram?.tokenMode === "instagram_login"
-                      ? "IGA · graph.instagram.com"
-                      : metaStatus?.instagram?.tokenMode === "facebook_login"
-                        ? "graph.facebook.com"
-                        : null,
-                },
-                {
-                  key: "ig_verify_token",
-                  label:
-                    t.dashboard.channels.instagramSection.verifyTokenEnvLabel,
-                  ok: Boolean(
-                    metaStatus?.instagram?.hasVerifyToken ??
-                      metaStatus?.hasVerifyToken
-                  ),
-                  detail: null,
-                },
-                {
-                  key: "ig_app_secret",
-                  label: t.dashboard.channels.instagramSection.appSecretEnvLabel,
-                  ok: Boolean(
-                    metaStatus?.instagram?.hasAppSecret ??
-                      metaStatus?.hasAppSecret
-                  ),
-                  detail: null,
-                },
-              ].map((envItem) => (
-                <div
-                  key={envItem.key}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-slate-200/90 bg-white px-3 py-2 text-xs"
-                >
-                  <div className="min-w-0">
-                    <code className="block truncate font-mono text-[11px] font-semibold text-slate-800">
-                      {envItem.label}
-                    </code>
-                    {envItem.detail && (
-                      <span className="font-mono text-[10px] text-slate-500">
-                        {envItem.detail}
-                      </span>
-                    )}
-                  </div>
-                  <span
-                    className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset ${
-                      envItem.ok
-                        ? "bg-emerald-50 text-emerald-700 ring-emerald-200"
-                        : "bg-amber-50 text-amber-800 ring-amber-200"
-                    }`}
-                  >
-                    {envItem.ok ? (
-                      <Check className="h-3 w-3" aria-hidden="true" />
-                    ) : (
-                      <AlertCircle className="h-3 w-3" aria-hidden="true" />
-                    )}
-                    <span>
-                      {envItem.ok
-                        ? t.dashboard.channels.instagramSection.envLoaded
-                        : t.dashboard.channels.instagramSection.envMissing}
-                    </span>
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
 
         {/* Copyable Instagram Webhook URL */}
         <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/80 p-4">

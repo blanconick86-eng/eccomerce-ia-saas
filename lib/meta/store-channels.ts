@@ -488,6 +488,51 @@ export async function saveStoreMetaChannelCredentials(params: {
     };
   }
 
+  // 1. Primary path: native Supabase `.upsert()` on `(store_id, channel)` via Admin Client
+  const baseUpsertPayload = {
+    store_id: storeId,
+    channel,
+    external_account_id: externalAccountId,
+    access_token: effectiveToken,
+  };
+
+  let upsertAttempt = await adminSupabase
+    .from("store_channels")
+    .upsert(
+      {
+        ...baseUpsertPayload,
+        is_active: true,
+      },
+      { onConflict: "store_id,channel" }
+    )
+    .select("*")
+    .single();
+
+  if (
+    upsertAttempt.error &&
+    (upsertAttempt.error.code === "42703" ||
+      upsertAttempt.error.code === "PGRST204" ||
+      /is_active/i.test(upsertAttempt.error.message ?? ""))
+  ) {
+    upsertAttempt = await adminSupabase
+      .from("store_channels")
+      .upsert(baseUpsertPayload, { onConflict: "store_id,channel" })
+      .select("*")
+      .single();
+  }
+
+  if (!upsertAttempt.error && upsertAttempt.data) {
+    const normalized = normalizeStoreChannelRow(
+      upsertAttempt.data as Record<string, unknown>,
+      channel
+    );
+    return {
+      ok: true,
+      summary: toStoreChannelPublicSummary(normalized, channel),
+    };
+  }
+
+  // 2. Resilient fallback if `store_channels` was created without UNIQUE(store_id, channel) (`42P10`)
   if (existingRaw) {
     const updatePayload: Record<string, unknown> = {
       external_account_id: externalAccountId,
