@@ -11,6 +11,12 @@ import {
   type InstagramThreadMeta,
   type MetaInstagramStatusSummary,
 } from "@/lib/meta/shared";
+import {
+  findActiveStoreChannelByExternalAccount,
+  findActiveStoreChannelForStore,
+  resolveDefaultFallbackStore,
+  type BasicStoreRow,
+} from "@/lib/meta/store-channels";
 import type { MetaWebhookPayload } from "@/lib/meta/whatsapp";
 import {
   createAdminClient,
@@ -208,96 +214,90 @@ export async function attachInstagramExternalMessageIdIfSupported(
 
 async function resolveStoreAndInstagramChannel(params: {
   supabase: SupabaseClient;
+  entryId: string | null;
   recipientId: string | null;
+  preResolvedStore?: StoreRow | null;
 }): Promise<{ store: StoreRow; channel: InstagramChannelRow | null } | null> {
-  const { supabase, recipientId } = params;
-  const configuredStoreId =
-    process.env.INSTAGRAM_STORE_ID?.trim() ||
-    process.env.WHATSAPP_STORE_ID?.trim() ||
-    "";
+  const { supabase, entryId, recipientId, preResolvedStore } = params;
 
-  const [storesRes, channelsRes, shopifyRes] = await Promise.all([
-    supabase
-      .from("stores")
-      .select("id, name, language")
-      .order("created_at", { ascending: true }),
-    supabase
-      .from("channels")
-      .select("id, store_id, name, type, credentials")
-      .eq("type", "instagram")
-      .order("created_at", { ascending: false }),
-    supabase
-      .from("shopify_integrations")
-      .select("store_id")
-      .eq("status", "connected")
-      .limit(5),
-  ]);
+  let targetStore: StoreRow | null = preResolvedStore ?? null;
 
-  if (storesRes.error) {
-    console.error(
-      "[Instagram Helper] Failed to load stores:",
-      storesRes.error.message
+  // 1. Multi-store lookup in `public.store_channels` (`channel = 'instagram'`, `external_account_id = entry.id`)
+  if (!targetStore) {
+    const candidateAccountIds = Array.from(
+      new Set([entryId, recipientId].filter((v): v is string => Boolean(v)))
     );
-    return null;
+
+    for (const candidateAccountId of candidateAccountIds) {
+      const matchedStoreChannel = await findActiveStoreChannelByExternalAccount(
+        {
+          supabase,
+          channel: "instagram",
+          externalAccountId: candidateAccountId,
+        }
+      );
+
+      if (matchedStoreChannel?.store_id) {
+        const { data: storeRow } = await supabase
+          .from("stores")
+          .select("id, name, language")
+          .eq("id", matchedStoreChannel.store_id)
+          .maybeSingle();
+
+        if (storeRow) {
+          targetStore = storeRow as StoreRow;
+          break;
+        }
+      }
+    }
   }
 
-  const stores = (storesRes.data ?? []) as StoreRow[];
-  if (stores.length === 0) {
-    console.warn("[Instagram Helper] No stores exist in Supabase yet.");
-    return null;
-  }
+  const { data: igChannelsData } = await supabase
+    .from("channels")
+    .select("id, store_id, name, type, credentials")
+    .eq("type", "instagram")
+    .order("created_at", { ascending: false });
 
-  const storesById = new Map(stores.map((s) => [s.id, s]));
-  const igChannels = (channelsRes.data ?? []) as InstagramChannelRow[];
+  const igChannels = (igChannelsData ?? []) as InstagramChannelRow[];
+  const effectiveAccountId = entryId || recipientId;
 
-  // 1. Match channel explicitly configured for this Instagram business account ID
-  if (recipientId) {
-    const channelByRecipient = igChannels.find((ch) => {
+  // 2. Match legacy `channels` row explicitly configured for this Instagram account ID
+  if (!targetStore && effectiveAccountId) {
+    const channelByAccount = igChannels.find((ch) => {
       const credAccountId =
         ch.credentials && typeof ch.credentials.ig_account_id === "string"
           ? ch.credentials.ig_account_id.trim()
           : "";
-      return credAccountId === recipientId;
+      return credAccountId === effectiveAccountId;
     });
 
-    if (channelByRecipient) {
-      const matchedStore = storesById.get(channelByRecipient.store_id);
+    if (channelByAccount) {
+      const { data: matchedStore } = await supabase
+        .from("stores")
+        .select("id, name, language")
+        .eq("id", channelByAccount.store_id)
+        .maybeSingle();
+
       if (matchedStore) {
-        return { store: matchedStore, channel: channelByRecipient };
+        return {
+          store: matchedStore as StoreRow,
+          channel: channelByAccount,
+        };
       }
     }
   }
 
-  // 2. Match explicit store ID override if set
-  let targetStore: StoreRow | undefined = configuredStoreId
-    ? storesById.get(configuredStoreId)
-    : undefined;
-
-  // 3. Match store from any existing Instagram channel
-  if (!targetStore && igChannels.length > 0) {
-    for (const ch of igChannels) {
-      const found = storesById.get(ch.store_id);
-      if (found) {
-        return { store: found, channel: ch };
-      }
-    }
-  }
-
-  // 4. Prefer store with connected Shopify integration, otherwise primary store
-  if (!targetStore && !shopifyRes.error && (shopifyRes.data?.length ?? 0) > 0) {
-    for (const row of shopifyRes.data ?? []) {
-      const candidate = storesById.get(
-        (row as { store_id: string }).store_id
-      );
-      if (candidate) {
-        targetStore = candidate;
-        break;
-      }
-    }
+  // 3. Fallback to default store when not found in `store_channels`
+  if (!targetStore) {
+    targetStore = await resolveDefaultFallbackStore({
+      supabase,
+      channel: "instagram",
+    });
   }
 
   if (!targetStore) {
-    targetStore = stores[0];
+    console.warn("[Instagram Helper] No stores exist in Supabase yet.");
+    return null;
   }
 
   const existingStoreIgChannel = igChannels.find(
@@ -307,7 +307,7 @@ async function resolveStoreAndInstagramChannel(params: {
     return { store: targetStore, channel: existingStoreIgChannel };
   }
 
-  // Auto-create the `instagram` channel row for the unified inbox
+  // Auto-create the `instagram` channel row for this store's unified inbox
   const { data: createdChannel, error: createChannelErr } = await supabase
     .from("channels")
     .insert({
@@ -316,7 +316,7 @@ async function resolveStoreAndInstagramChannel(params: {
       type: "instagram",
       credentials: {
         provider: "meta_instagram_api",
-        ...(recipientId ? { ig_account_id: recipientId } : {}),
+        ...(effectiveAccountId ? { ig_account_id: effectiveAccountId } : {}),
       },
     })
     .select("id, store_id, name, type, credentials")
@@ -454,25 +454,116 @@ async function findOrCreateInstagramConversation(params: {
   };
 }
 
+async function postInstagramGraphMessage(params: {
+  url: string;
+  accessToken: string;
+  recipientId: string;
+  textToSend: string;
+}): Promise<
+  | { ok: true; externalMessageId: string | null }
+  | { ok: false; status: number; error: string }
+> {
+  const response = await fetch(params.url, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${params.accessToken}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      recipient: { id: params.recipientId },
+      message: { text: params.textToSend },
+    }),
+    cache: "no-store",
+    signal: AbortSignal.timeout(GRAPH_FETCH_TIMEOUT_MS),
+  });
+
+  const rawText = await response.text().catch(() => "");
+  if (!response.ok) {
+    let errorDetail = rawText.trim() || `HTTP ${response.status}`;
+
+    try {
+      const parsedErr = JSON.parse(rawText) as {
+        error?: { message?: string };
+      };
+      if (parsedErr.error?.message) {
+        errorDetail = parsedErr.error.message;
+      }
+    } catch {
+      // Keep rawText
+    }
+
+    return {
+      ok: false,
+      status: response.status,
+      error: `Instagram API (${response.status}): ${errorDetail}`,
+    };
+  }
+
+  let externalMessageId: string | null = null;
+  try {
+    const data = JSON.parse(rawText) as {
+      message_id?: string;
+      messages?: Array<{ id?: string }>;
+    };
+    const candidateId = data.message_id ?? data.messages?.[0]?.id;
+    if (typeof candidateId === "string" && candidateId.trim()) {
+      externalMessageId = candidateId.trim();
+    }
+  } catch {
+    externalMessageId = null;
+  }
+
+  return { ok: true, externalMessageId };
+}
+
 /**
- * Sends an outbound Instagram DM text reply using either:
- * - `https://graph.instagram.com/{version}/me/messages` when `INSTAGRAM_ACCESS_TOKEN` starts with `IGA`
+ * Sends an outbound Instagram DM text reply.
+ * Resolves dynamic per-store credentials from `public.store_channels` when `storeId`
+ * is provided, falling back to `process.env.INSTAGRAM_ACCESS_TOKEN`.
+ * Uses:
+ * - `https://graph.instagram.com/{version}/me/messages` when token starts with `IGA`
  * - `https://graph.facebook.com/{version}/me/messages` otherwise
  */
 export async function sendInstagramTextMessage(params: {
   recipientId: string;
   replyText: string;
+  storeId?: string | null;
+  externalAccountId?: string | null;
+  accessToken?: string | null;
 }): Promise<
   | { ok: true; externalMessageId: string | null; recipientUsed: string }
   | { ok: false; error: string }
 > {
-  const accessToken = process.env.INSTAGRAM_ACCESS_TOKEN?.trim() ?? "";
+  let storeChannelToken = "";
+  let storeChannelAccountId = "";
+
+  if (params.storeId && (!params.accessToken || !params.externalAccountId)) {
+    const storeChannel = await findActiveStoreChannelForStore({
+      storeId: params.storeId,
+      channel: "instagram",
+    });
+    if (storeChannel) {
+      storeChannelToken = storeChannel.access_token;
+      storeChannelAccountId = storeChannel.external_account_id;
+    }
+  }
+
+  const accessToken =
+    params.accessToken?.trim() ||
+    storeChannelToken ||
+    process.env.INSTAGRAM_ACCESS_TOKEN?.trim() ||
+    "";
+
   if (!accessToken) {
     return {
       ok: false,
-      error: "INSTAGRAM_ACCESS_TOKEN is not configured on the server.",
+      error:
+        "Instagram Access Token is not configured in store_channels or INSTAGRAM_ACCESS_TOKEN.",
     };
   }
+
+  const effectiveAccountId =
+    params.externalAccountId?.trim() || storeChannelAccountId || "";
 
   const recipientId = normalizeInstagramId(params.recipientId);
   if (!recipientId) {
@@ -492,10 +583,11 @@ export async function sendInstagramTextMessage(params: {
 
   const graphVersion =
     process.env.META_GRAPH_VERSION?.trim() || "v25.0";
-  const baseHost = accessToken.startsWith("IGA")
+  const isInstagramLoginToken = accessToken.startsWith("IGA");
+  const baseHost = isInstagramLoginToken
     ? "https://graph.instagram.com"
     : "https://graph.facebook.com";
-  const url = `${baseHost}/${graphVersion}/me/messages`;
+  const primaryUrl = `${baseHost}/${graphVersion}/me/messages`;
 
   const textToSend =
     trimmedReply.length > MAX_INSTAGRAM_TEXT_LENGTH
@@ -503,68 +595,57 @@ export async function sendInstagramTextMessage(params: {
       : trimmedReply;
 
   try {
-    const response = await fetch(url, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        recipient: { id: recipientId },
-        message: { text: textToSend },
-      }),
-      cache: "no-store",
-      signal: AbortSignal.timeout(GRAPH_FETCH_TIMEOUT_MS),
+    const primaryAttempt = await postInstagramGraphMessage({
+      url: primaryUrl,
+      accessToken,
+      recipientId,
+      textToSend,
     });
 
-    const rawText = await response.text().catch(() => "");
-    if (!response.ok) {
-      let errorDetail = rawText.trim() || `HTTP ${response.status}`;
-
-      try {
-        const parsedErr = JSON.parse(rawText) as {
-          error?: { message?: string };
-        };
-        if (parsedErr.error?.message) {
-          errorDetail = parsedErr.error.message;
-        }
-      } catch {
-        // Keep rawText
+    if (primaryAttempt.ok) {
+      if (primaryAttempt.externalMessageId) {
+        rememberProcessedMessageId(primaryAttempt.externalMessageId);
       }
+      return {
+        ok: true,
+        externalMessageId: primaryAttempt.externalMessageId,
+        recipientUsed: recipientId,
+      };
+    }
 
-      const formattedError = `Instagram API (${response.status}): ${errorDetail}`;
-      console.error("[Instagram Helper] Outbound message failed:", {
+    // Optional fallback for System User tokens on graph.facebook.com using explicit account ID
+    if (
+      !isInstagramLoginToken &&
+      effectiveAccountId &&
+      primaryAttempt.status === 400
+    ) {
+      const accountUrl = `${baseHost}/${graphVersion}/${encodeURIComponent(effectiveAccountId)}/messages`;
+      const fallbackAttempt = await postInstagramGraphMessage({
+        url: accountUrl,
+        accessToken,
         recipientId,
-        url,
-        error: formattedError,
+        textToSend,
       });
 
-      return { ok: false, error: formattedError };
-    }
-
-    let externalMessageId: string | null = null;
-    try {
-      const data = JSON.parse(rawText) as {
-        message_id?: string;
-        messages?: Array<{ id?: string }>;
-      };
-      const candidateId = data.message_id ?? data.messages?.[0]?.id;
-      if (typeof candidateId === "string" && candidateId.trim()) {
-        externalMessageId = candidateId.trim();
+      if (fallbackAttempt.ok) {
+        if (fallbackAttempt.externalMessageId) {
+          rememberProcessedMessageId(fallbackAttempt.externalMessageId);
+        }
+        return {
+          ok: true,
+          externalMessageId: fallbackAttempt.externalMessageId,
+          recipientUsed: recipientId,
+        };
       }
-    } catch {
-      externalMessageId = null;
     }
 
-    if (externalMessageId) {
-      rememberProcessedMessageId(externalMessageId);
-    }
+    console.error("[Instagram Helper] Outbound message failed:", {
+      recipientId,
+      url: primaryUrl,
+      error: primaryAttempt.error,
+    });
 
-    return {
-      ok: true,
-      externalMessageId,
-      recipientUsed: recipientId,
-    };
+    return { ok: false, error: primaryAttempt.error };
   } catch (err) {
     const message =
       err instanceof Error
@@ -609,7 +690,10 @@ function extractEntryMessagingEvents(
  * grounded in StoreOne's catalog, policies, and live Shopify orders.
  */
 export async function processInstagramWebhook(
-  payload: MetaWebhookPayload
+  payload: MetaWebhookPayload,
+  options?: {
+    routedStoresByEntryId?: Map<string, BasicStoreRow>;
+  }
 ): Promise<ProcessedInstagramMessageSummary[]> {
   if (!isSupabaseAdminConfigured()) {
     console.error(
@@ -627,7 +711,9 @@ export async function processInstagramWebhook(
   const summaries: ProcessedInstagramMessageSummary[] = [];
 
   for (const entry of entries) {
-    const entryRecipientId = normalizeInstagramId(entry.id) || null;
+    const entryId = normalizeInstagramId(entry.id) || null;
+    const preResolvedStore =
+      options?.routedStoresByEntryId?.get(entryId ?? "") ?? null;
     const messagingEvents = extractEntryMessagingEvents(entry);
     if (messagingEvents.length === 0) {
       continue;
@@ -680,7 +766,7 @@ export async function processInstagramWebhook(
       }
 
       const recipientId =
-        normalizeInstagramId(event.recipient?.id) || entryRecipientId;
+        normalizeInstagramId(event.recipient?.id) || entryId;
 
       if (recipientId && senderId === recipientId) {
         summaries.push({
@@ -727,7 +813,9 @@ export async function processInstagramWebhook(
 
         const resolved = await resolveStoreAndInstagramChannel({
           supabase,
+          entryId,
           recipientId,
+          preResolvedStore,
         });
 
         if (!resolved) {

@@ -43,6 +43,7 @@ import {
   INSTAGRAM_WEBHOOK_URL,
   META_WEBHOOK_URL,
   type MetaStatusResponse,
+  type StoreChannelPublicSummary,
 } from "@/lib/meta/shared";
 import { normalizeShopDomain } from "@/lib/shopify/shared";
 import type { Channel, ShopifyIntegrationSummary } from "@/types/database";
@@ -244,9 +245,21 @@ export default function ChannelsPage() {
   ] = useState(false);
   const [isDisconnectingShopify, setIsDisconnectingShopify] = useState(false);
 
-  // Meta (WhatsApp Cloud API & Instagram DM) status state
+  // Meta (WhatsApp Cloud API & Instagram DM) status & per-store credentials state
   const [metaStatus, setMetaStatus] = useState<MetaStatusResponse | null>(null);
   const [isLoadingMeta, setIsLoadingMeta] = useState(true);
+
+  const [waAccountIdInput, setWaAccountIdInput] = useState("");
+  const [waAccessTokenInput, setWaAccessTokenInput] = useState("");
+  const [isSavingWaStoreChannel, setIsSavingWaStoreChannel] = useState(false);
+  const [waStoreNotice, setWaStoreNotice] = useState<string | null>(null);
+  const [waStoreError, setWaStoreError] = useState<string | null>(null);
+
+  const [igAccountIdInput, setIgAccountIdInput] = useState("");
+  const [igAccessTokenInput, setIgAccessTokenInput] = useState("");
+  const [isSavingIgStoreChannel, setIsSavingIgStoreChannel] = useState(false);
+  const [igStoreNotice, setIgStoreNotice] = useState<string | null>(null);
+  const [igStoreError, setIgStoreError] = useState<string | null>(null);
 
   const hasHandledShopifyRedirectRef = useRef(false);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -360,6 +373,16 @@ export default function ChannelsPage() {
       .then((payload) => {
         if (!cancelled && payload) {
           setMetaStatus(payload);
+          if (payload.storeChannels?.whatsapp?.externalAccountId) {
+            setWaAccountIdInput(
+              payload.storeChannels.whatsapp.externalAccountId
+            );
+          }
+          if (payload.storeChannels?.instagram?.externalAccountId) {
+            setIgAccountIdInput(
+              payload.storeChannels.instagram.externalAccountId
+            );
+          }
         }
       })
       .catch(() => {
@@ -375,6 +398,136 @@ export default function ChannelsPage() {
       cancelled = true;
     };
   }, []);
+
+  const handleSaveMetaStoreChannel = async (
+    event: FormEvent<HTMLFormElement>,
+    channel: "whatsapp" | "instagram"
+  ) => {
+    event.preventDefault();
+    const isWhatsApp = channel === "whatsapp";
+
+    if (isWhatsApp) {
+      if (isSavingWaStoreChannel) return;
+      setIsSavingWaStoreChannel(true);
+      setWaStoreNotice(null);
+      setWaStoreError(null);
+    } else {
+      if (isSavingIgStoreChannel) return;
+      setIsSavingIgStoreChannel(true);
+      setIgStoreNotice(null);
+      setIgStoreError(null);
+    }
+
+    const externalAccountId = isWhatsApp
+      ? waAccountIdInput.trim()
+      : igAccountIdInput.trim();
+    const accessToken = isWhatsApp
+      ? waAccessTokenInput.trim()
+      : igAccessTokenInput.trim();
+
+    try {
+      const response = await fetch("/api/integrations/meta/channels", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          channel,
+          externalAccountId,
+          accessToken,
+        }),
+      });
+
+      const payload = (await response.json()) as {
+        ok?: boolean;
+        storeChannel?: StoreChannelPublicSummary;
+        inboxChannel?: Channel;
+        error?: string;
+      };
+
+      if (!response.ok || !payload.ok || !payload.storeChannel) {
+        const fallbackMsg = isWhatsApp
+          ? t.dashboard.channels.whatsappSection.saveErrorFallback
+          : t.dashboard.channels.instagramSection.saveErrorFallback;
+        if (isWhatsApp) {
+          setWaStoreError(payload.error || fallbackMsg);
+        } else {
+          setIgStoreError(payload.error || fallbackMsg);
+        }
+        return;
+      }
+
+      setMetaStatus((prev) => {
+        const defaultEmpty = (
+          ch: "whatsapp" | "instagram"
+        ): StoreChannelPublicSummary => ({
+          configured: false,
+          channel: ch,
+          externalAccountId: null,
+          hasAccessToken: false,
+          maskedAccessToken: null,
+          isActive: false,
+          updatedAt: null,
+        });
+
+        const base: MetaStatusResponse = prev ?? {
+          configured: false,
+          hasPhoneNumberId: false,
+          hasAccessToken: false,
+          hasVerifyToken: false,
+          hasAppSecret: false,
+          phoneNumberIdPreview: null,
+          graphVersion: "v25.0",
+          webhookUrl: META_WEBHOOK_URL,
+        };
+
+        return {
+          ...base,
+          storeChannels: {
+            whatsapp:
+              channel === "whatsapp"
+                ? payload.storeChannel!
+                : (base.storeChannels?.whatsapp ?? defaultEmpty("whatsapp")),
+            instagram:
+              channel === "instagram"
+                ? payload.storeChannel!
+                : (base.storeChannels?.instagram ?? defaultEmpty("instagram")),
+          },
+        };
+      });
+
+      if (payload.inboxChannel) {
+        setChannels((prev) => {
+          if (prev.some((ch) => ch.id === payload.inboxChannel!.id)) {
+            return prev;
+          }
+          return [payload.inboxChannel!, ...prev];
+        });
+      }
+
+      if (isWhatsApp) {
+        setWaAccessTokenInput("");
+        setWaStoreNotice(t.dashboard.channels.whatsappSection.saveSuccessNotice);
+      } else {
+        setIgAccessTokenInput("");
+        setIgStoreNotice(
+          t.dashboard.channels.instagramSection.saveSuccessNotice
+        );
+      }
+    } catch {
+      if (isWhatsApp) {
+        setWaStoreError(t.dashboard.channels.whatsappSection.saveErrorFallback);
+      } else {
+        setIgStoreError(
+          t.dashboard.channels.instagramSection.saveErrorFallback
+        );
+      }
+    } finally {
+      if (isWhatsApp) {
+        setIsSavingWaStoreChannel(false);
+      } else {
+        setIsSavingIgStoreChannel(false);
+      }
+    }
+  };
 
   const handleSyncShopify = useCallback(async () => {
     setIsSyncingShopify(true);
@@ -1610,7 +1763,14 @@ export default function ChannelsPage() {
             </span>
 
             {!isLoadingMeta &&
-              (metaStatus?.configured ? (
+              (metaStatus?.storeChannels?.whatsapp?.configured ? (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200">
+                  <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                  <span>
+                    {t.dashboard.channels.whatsappSection.storeConfiguredBadge}
+                  </span>
+                </span>
+              ) : metaStatus?.configured ? (
                 <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200">
                   <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
                   <span>
@@ -1626,6 +1786,170 @@ export default function ChannelsPage() {
                 </span>
               ))}
           </div>
+        </div>
+
+        {/* Per-store WhatsApp credentials form (`store_channels`) */}
+        <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-semibold text-slate-900">
+                {t.dashboard.channels.whatsappSection.storeFormTitle}
+              </h3>
+              <p className="mt-0.5 text-xs text-slate-600">
+                {t.dashboard.channels.whatsappSection.storeFormSubtitle}
+              </p>
+            </div>
+
+            {metaStatus?.storeChannels?.whatsapp?.maskedAccessToken && (
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-emerald-200 bg-white px-2.5 py-1 text-xs">
+                <span className="font-medium text-slate-600">
+                  {t.dashboard.channels.whatsappSection.savedTokenLabel}:
+                </span>
+                <code className="font-mono font-semibold text-emerald-800">
+                  {metaStatus.storeChannels.whatsapp.maskedAccessToken}
+                </code>
+              </div>
+            )}
+          </div>
+
+          {metaStatus?.storeChannels?.whatsapp?.configured &&
+            metaStatus.storeChannels.whatsapp.externalAccountId && (
+              <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-emerald-200/80 bg-white px-3 py-2 text-xs text-emerald-950">
+                <span>
+                  <strong>
+                    {t.dashboard.channels.whatsappSection.savedAccountIdLabel}:
+                  </strong>{" "}
+                  <code className="font-mono font-semibold text-emerald-900">
+                    {metaStatus.storeChannels.whatsapp.externalAccountId}
+                  </code>
+                </span>
+                {metaStatus.storeChannels.whatsapp.maskedAccessToken && (
+                  <span>
+                    <strong>
+                      {t.dashboard.channels.whatsappSection.savedTokenLabel}:
+                    </strong>{" "}
+                    <code className="font-mono font-semibold text-emerald-900">
+                      {metaStatus.storeChannels.whatsapp.maskedAccessToken}
+                    </code>
+                  </span>
+                )}
+              </div>
+            )}
+
+          <form
+            onSubmit={(e) => handleSaveMetaStoreChannel(e, "whatsapp")}
+            className="mt-3 space-y-3"
+          >
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="wa-store-account-id"
+                  className="block text-xs font-medium text-slate-700"
+                >
+                  {t.dashboard.channels.whatsappSection.accountIdLabel}
+                </label>
+                <input
+                  id="wa-store-account-id"
+                  type="text"
+                  required
+                  maxLength={160}
+                  disabled={isSavingWaStoreChannel}
+                  value={waAccountIdInput}
+                  onChange={(e) => {
+                    setWaAccountIdInput(e.target.value);
+                    if (waStoreError) setWaStoreError(null);
+                  }}
+                  placeholder={
+                    t.dashboard.channels.whatsappSection.accountIdPlaceholder
+                  }
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 disabled:bg-slate-50"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="wa-store-access-token"
+                  className="block text-xs font-medium text-slate-700"
+                >
+                  {t.dashboard.channels.whatsappSection.tokenInputLabel}
+                </label>
+                <input
+                  id="wa-store-access-token"
+                  type="password"
+                  autoComplete="new-password"
+                  required={
+                    !metaStatus?.storeChannels?.whatsapp?.hasAccessToken
+                  }
+                  maxLength={2048}
+                  disabled={isSavingWaStoreChannel}
+                  value={waAccessTokenInput}
+                  onChange={(e) => {
+                    setWaAccessTokenInput(e.target.value);
+                    if (waStoreError) setWaStoreError(null);
+                  }}
+                  placeholder={
+                    metaStatus?.storeChannels?.whatsapp?.maskedAccessToken
+                      ? `${t.dashboard.channels.whatsappSection.tokenPlaceholderSavedPrefix} (${metaStatus.storeChannels.whatsapp.maskedAccessToken}) · ${t.dashboard.channels.whatsappSection.tokenPlaceholderSavedSuffix}`
+                      : t.dashboard.channels.whatsappSection.tokenPlaceholderNew
+                  }
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 disabled:bg-slate-50"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="submit"
+                disabled={
+                  isSavingWaStoreChannel ||
+                  !waAccountIdInput.trim() ||
+                  (!waAccessTokenInput.trim() &&
+                    !metaStatus?.storeChannels?.whatsapp?.hasAccessToken)
+                }
+                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {isSavingWaStoreChannel ? (
+                  <Loader2
+                    className="h-3.5 w-3.5 animate-spin"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                <span>
+                  {isSavingWaStoreChannel
+                    ? t.dashboard.channels.whatsappSection.savingCredentials
+                    : t.dashboard.channels.whatsappSection.saveCredentialsBtn}
+                </span>
+              </button>
+            </div>
+          </form>
+
+          {waStoreError && (
+            <div
+              role="alert"
+              className="mt-3 flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800"
+            >
+              <AlertCircle
+                className="h-4 w-4 shrink-0 text-rose-600"
+                aria-hidden="true"
+              />
+              <span>{waStoreError}</span>
+            </div>
+          )}
+
+          {waStoreNotice && (
+            <div
+              role="status"
+              className="mt-3 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-800"
+            >
+              <CheckCircle2
+                className="h-4 w-4 shrink-0 text-emerald-600"
+                aria-hidden="true"
+              />
+              <span>{waStoreNotice}</span>
+            </div>
+          )}
         </div>
 
         {/* Server configuration status */}
@@ -1819,7 +2143,14 @@ export default function ChannelsPage() {
             </span>
 
             {!isLoadingMeta &&
-              (metaStatus?.instagram?.configured ? (
+              (metaStatus?.storeChannels?.instagram?.configured ? (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200">
+                  <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                  <span>
+                    {t.dashboard.channels.instagramSection.storeConfiguredBadge}
+                  </span>
+                </span>
+              ) : metaStatus?.instagram?.configured ? (
                 <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200">
                   <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
                   <span>
@@ -1835,6 +2166,170 @@ export default function ChannelsPage() {
                 </span>
               ))}
           </div>
+        </div>
+
+        {/* Per-store Instagram credentials form (`store_channels`) */}
+        <div className="mt-4 rounded-xl border border-pink-200 bg-pink-50/40 p-4">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-semibold text-slate-900">
+                {t.dashboard.channels.instagramSection.storeFormTitle}
+              </h3>
+              <p className="mt-0.5 text-xs text-slate-600">
+                {t.dashboard.channels.instagramSection.storeFormSubtitle}
+              </p>
+            </div>
+
+            {metaStatus?.storeChannels?.instagram?.maskedAccessToken && (
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-pink-200 bg-white px-2.5 py-1 text-xs">
+                <span className="font-medium text-slate-600">
+                  {t.dashboard.channels.instagramSection.savedTokenLabel}:
+                </span>
+                <code className="font-mono font-semibold text-pink-800">
+                  {metaStatus.storeChannels.instagram.maskedAccessToken}
+                </code>
+              </div>
+            )}
+          </div>
+
+          {metaStatus?.storeChannels?.instagram?.configured &&
+            metaStatus.storeChannels.instagram.externalAccountId && (
+              <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-pink-200/80 bg-white px-3 py-2 text-xs text-pink-950">
+                <span>
+                  <strong>
+                    {t.dashboard.channels.instagramSection.savedAccountIdLabel}:
+                  </strong>{" "}
+                  <code className="font-mono font-semibold text-pink-900">
+                    {metaStatus.storeChannels.instagram.externalAccountId}
+                  </code>
+                </span>
+                {metaStatus.storeChannels.instagram.maskedAccessToken && (
+                  <span>
+                    <strong>
+                      {t.dashboard.channels.instagramSection.savedTokenLabel}:
+                    </strong>{" "}
+                    <code className="font-mono font-semibold text-pink-900">
+                      {metaStatus.storeChannels.instagram.maskedAccessToken}
+                    </code>
+                  </span>
+                )}
+              </div>
+            )}
+
+          <form
+            onSubmit={(e) => handleSaveMetaStoreChannel(e, "instagram")}
+            className="mt-3 space-y-3"
+          >
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label
+                  htmlFor="ig-store-account-id"
+                  className="block text-xs font-medium text-slate-700"
+                >
+                  {t.dashboard.channels.instagramSection.accountIdLabel}
+                </label>
+                <input
+                  id="ig-store-account-id"
+                  type="text"
+                  required
+                  maxLength={160}
+                  disabled={isSavingIgStoreChannel}
+                  value={igAccountIdInput}
+                  onChange={(e) => {
+                    setIgAccountIdInput(e.target.value);
+                    if (igStoreError) setIgStoreError(null);
+                  }}
+                  placeholder={
+                    t.dashboard.channels.instagramSection.accountIdPlaceholder
+                  }
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-pink-500 focus:outline-none focus:ring-2 focus:ring-pink-500/20 disabled:bg-slate-50"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="ig-store-access-token"
+                  className="block text-xs font-medium text-slate-700"
+                >
+                  {t.dashboard.channels.instagramSection.tokenInputLabel}
+                </label>
+                <input
+                  id="ig-store-access-token"
+                  type="password"
+                  autoComplete="new-password"
+                  required={
+                    !metaStatus?.storeChannels?.instagram?.hasAccessToken
+                  }
+                  maxLength={2048}
+                  disabled={isSavingIgStoreChannel}
+                  value={igAccessTokenInput}
+                  onChange={(e) => {
+                    setIgAccessTokenInput(e.target.value);
+                    if (igStoreError) setIgStoreError(null);
+                  }}
+                  placeholder={
+                    metaStatus?.storeChannels?.instagram?.maskedAccessToken
+                      ? `${t.dashboard.channels.instagramSection.tokenPlaceholderSavedPrefix} (${metaStatus.storeChannels.instagram.maskedAccessToken}) · ${t.dashboard.channels.instagramSection.tokenPlaceholderSavedSuffix}`
+                      : t.dashboard.channels.instagramSection.tokenPlaceholderNew
+                  }
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-pink-500 focus:outline-none focus:ring-2 focus:ring-pink-500/20 disabled:bg-slate-50"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="submit"
+                disabled={
+                  isSavingIgStoreChannel ||
+                  !igAccountIdInput.trim() ||
+                  (!igAccessTokenInput.trim() &&
+                    !metaStatus?.storeChannels?.instagram?.hasAccessToken)
+                }
+                className="inline-flex items-center gap-2 rounded-xl bg-pink-600 px-4 py-2 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-pink-700 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {isSavingIgStoreChannel ? (
+                  <Loader2
+                    className="h-3.5 w-3.5 animate-spin"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                <span>
+                  {isSavingIgStoreChannel
+                    ? t.dashboard.channels.instagramSection.savingCredentials
+                    : t.dashboard.channels.instagramSection.saveCredentialsBtn}
+                </span>
+              </button>
+            </div>
+          </form>
+
+          {igStoreError && (
+            <div
+              role="alert"
+              className="mt-3 flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800"
+            >
+              <AlertCircle
+                className="h-4 w-4 shrink-0 text-rose-600"
+                aria-hidden="true"
+              />
+              <span>{igStoreError}</span>
+            </div>
+          )}
+
+          {igStoreNotice && (
+            <div
+              role="status"
+              className="mt-3 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-800"
+            >
+              <CheckCircle2
+                className="h-4 w-4 shrink-0 text-emerald-600"
+                aria-hidden="true"
+              />
+              <span>{igStoreNotice}</span>
+            </div>
+          )}
         </div>
 
         {/* Instagram server configuration status */}

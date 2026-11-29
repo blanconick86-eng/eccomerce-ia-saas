@@ -49,8 +49,24 @@ export type MetaInstagramStatusSummary = {
   webhookUrl: string;
 };
 
+export type MetaDirectChannelType = "whatsapp" | "instagram";
+
+export type StoreChannelPublicSummary = {
+  configured: boolean;
+  channel: MetaDirectChannelType;
+  externalAccountId: string | null;
+  hasAccessToken: boolean;
+  maskedAccessToken: string | null;
+  isActive: boolean;
+  updatedAt: string | null;
+};
+
 export type MetaStatusResponse = MetaWhatsAppStatusSummary & {
   instagram?: MetaInstagramStatusSummary;
+  storeChannels?: {
+    whatsapp: StoreChannelPublicSummary;
+    instagram: StoreChannelPublicSummary;
+  };
 };
 
 export function normalizeWhatsAppPhone(raw: string | null | undefined): string {

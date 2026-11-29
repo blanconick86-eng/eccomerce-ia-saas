@@ -14,6 +14,12 @@ import {
   type WhatsAppThreadMeta,
 } from "@/lib/meta/shared";
 import {
+  findActiveStoreChannelByExternalAccount,
+  findActiveStoreChannelForStore,
+  resolveDefaultFallbackStore,
+  type BasicStoreRow,
+} from "@/lib/meta/store-channels";
+import {
   createAdminClient,
   isSupabaseAdminConfigured,
 } from "@/lib/supabase/admin";
@@ -348,46 +354,44 @@ async function resolveStoreAndWhatsAppChannel(params: {
   supabase: SupabaseClient;
   phoneNumberId: string | null;
   displayPhoneNumber: string | null;
+  preResolvedStore?: StoreRow | null;
 }): Promise<{ store: StoreRow; channel: WhatsAppChannelRow | null } | null> {
-  const { supabase, phoneNumberId, displayPhoneNumber } = params;
-  const configuredStoreId = process.env.WHATSAPP_STORE_ID?.trim() ?? "";
+  const { supabase, phoneNumberId, displayPhoneNumber, preResolvedStore } =
+    params;
 
-  const [storesRes, channelsRes, shopifyRes] = await Promise.all([
-    supabase
-      .from("stores")
-      .select("id, name, language")
-      .order("created_at", { ascending: true }),
-    supabase
-      .from("channels")
-      .select("id, store_id, name, type, credentials")
-      .eq("type", "whatsapp")
-      .order("created_at", { ascending: false }),
-    supabase
-      .from("shopify_integrations")
-      .select("store_id")
-      .eq("status", "connected")
-      .limit(5),
-  ]);
+  let targetStore: StoreRow | null = preResolvedStore ?? null;
 
-  if (storesRes.error) {
-    console.error(
-      "[WhatsApp Helper] Failed to load stores:",
-      storesRes.error.message
-    );
-    return null;
+  // 1. Multi-store lookup in `public.store_channels` (`channel = 'whatsapp'`, `external_account_id = phone_number_id`)
+  if (!targetStore && phoneNumberId) {
+    const matchedStoreChannel = await findActiveStoreChannelByExternalAccount({
+      supabase,
+      channel: "whatsapp",
+      externalAccountId: phoneNumberId,
+    });
+
+    if (matchedStoreChannel?.store_id) {
+      const { data: storeRow } = await supabase
+        .from("stores")
+        .select("id, name, language")
+        .eq("id", matchedStoreChannel.store_id)
+        .maybeSingle();
+
+      if (storeRow) {
+        targetStore = storeRow as StoreRow;
+      }
+    }
   }
 
-  const stores = (storesRes.data ?? []) as StoreRow[];
-  if (stores.length === 0) {
-    console.warn("[WhatsApp Helper] No stores exist in Supabase yet.");
-    return null;
-  }
+  const { data: waChannelsData } = await supabase
+    .from("channels")
+    .select("id, store_id, name, type, credentials")
+    .eq("type", "whatsapp")
+    .order("created_at", { ascending: false });
 
-  const storesById = new Map(stores.map((s) => [s.id, s]));
-  const waChannels = (channelsRes.data ?? []) as WhatsAppChannelRow[];
+  const waChannels = (waChannelsData ?? []) as WhatsAppChannelRow[];
 
-  // 1. Match channel explicitly configured for this Meta phone_number_id
-  if (phoneNumberId) {
+  // 2. Match legacy `channels` row explicitly configured for this `phone_number_id`
+  if (!targetStore && phoneNumberId) {
     const channelByPhoneId = waChannels.find((ch) => {
       const credPhoneId =
         ch.credentials && typeof ch.credentials.phone_number_id === "string"
@@ -397,43 +401,32 @@ async function resolveStoreAndWhatsAppChannel(params: {
     });
 
     if (channelByPhoneId) {
-      const matchedStore = storesById.get(channelByPhoneId.store_id);
+      const { data: matchedStore } = await supabase
+        .from("stores")
+        .select("id, name, language")
+        .eq("id", channelByPhoneId.store_id)
+        .maybeSingle();
+
       if (matchedStore) {
-        return { store: matchedStore, channel: channelByPhoneId };
+        return {
+          store: matchedStore as StoreRow,
+          channel: channelByPhoneId,
+        };
       }
     }
   }
 
-  // 2. Match explicit WHATSAPP_STORE_ID override if set
-  let targetStore: StoreRow | undefined = configuredStoreId
-    ? storesById.get(configuredStoreId)
-    : undefined;
-
-  // 3. Match store from any existing WhatsApp channel
-  if (!targetStore && waChannels.length > 0) {
-    for (const ch of waChannels) {
-      const found = storesById.get(ch.store_id);
-      if (found) {
-        return { store: found, channel: ch };
-      }
-    }
-  }
-
-  // 4. Prefer store with connected Shopify integration, otherwise primary store
-  if (!targetStore && !shopifyRes.error && (shopifyRes.data?.length ?? 0) > 0) {
-    for (const row of shopifyRes.data ?? []) {
-      const candidate = storesById.get(
-        (row as { store_id: string }).store_id
-      );
-      if (candidate) {
-        targetStore = candidate;
-        break;
-      }
-    }
+  // 3. Fallback to default store when not found in `store_channels`
+  if (!targetStore) {
+    targetStore = await resolveDefaultFallbackStore({
+      supabase,
+      channel: "whatsapp",
+    });
   }
 
   if (!targetStore) {
-    targetStore = stores[0];
+    console.warn("[WhatsApp Helper] No stores exist in Supabase yet.");
+    return null;
   }
 
   const existingStoreWaChannel = waChannels.find(
@@ -443,7 +436,7 @@ async function resolveStoreAndWhatsAppChannel(params: {
     return { store: targetStore, channel: existingStoreWaChannel };
   }
 
-  // Auto-create the `whatsapp` channel row for the unified inbox
+  // Auto-create the `whatsapp` channel row for this store's unified inbox
   const { data: createdChannel, error: createChannelErr } = await supabase
     .from("channels")
     .insert({
@@ -808,30 +801,56 @@ export function normalizeArgentinaWhatsAppPhone(
 
 /**
  * Sends an outbound text message through Meta's WhatsApp Cloud API.
+ * Resolves dynamic per-store credentials from `public.store_channels` when `storeId`
+ * is provided, falling back to `WHATSAPP_PHONE_NUMBER_ID` / `WHATSAPP_ACCESS_TOKEN`.
  */
 export async function sendWhatsAppTextMessage(params: {
   to: string;
   body: string;
+  storeId?: string | null;
   phoneNumberId?: string | null;
+  accessToken?: string | null;
 }): Promise<
   | { ok: true; externalMessageId: string | null; recipientUsed: string }
   | { ok: false; error: string }
 > {
   const cfg = getMetaWhatsAppConfig();
+
+  let storeChannelPhoneId = "";
+  let storeChannelToken = "";
+
+  if (params.storeId && (!params.accessToken || !params.phoneNumberId)) {
+    const storeChannel = await findActiveStoreChannelForStore({
+      storeId: params.storeId,
+      channel: "whatsapp",
+    });
+    if (storeChannel) {
+      storeChannelPhoneId = storeChannel.external_account_id;
+      storeChannelToken = storeChannel.access_token;
+    }
+  }
+
   const effectivePhoneNumberId =
-    cfg.phoneNumberId || params.phoneNumberId?.trim() || "";
+    storeChannelPhoneId ||
+    params.phoneNumberId?.trim() ||
+    cfg.phoneNumberId ||
+    "";
+  const effectiveAccessToken =
+    params.accessToken?.trim() || storeChannelToken || cfg.accessToken || "";
 
   if (!effectivePhoneNumberId) {
     return {
       ok: false,
-      error: "WHATSAPP_PHONE_NUMBER_ID is not configured on the server.",
+      error:
+        "WhatsApp Phone Number ID is not configured in store_channels or WHATSAPP_PHONE_NUMBER_ID.",
     };
   }
 
-  if (!cfg.accessToken) {
+  if (!effectiveAccessToken) {
     return {
       ok: false,
-      error: "WHATSAPP_ACCESS_TOKEN is not configured on the server.",
+      error:
+        "WhatsApp Access Token is not configured in store_channels or WHATSAPP_ACCESS_TOKEN.",
     };
   }
 
@@ -854,7 +873,7 @@ export async function sendWhatsAppTextMessage(params: {
     const primaryAttempt = await postWhatsAppGraphMessage({
       graphVersion: cfg.graphVersion,
       phoneNumberId: effectivePhoneNumberId,
-      accessToken: cfg.accessToken,
+      accessToken: effectiveAccessToken,
       to: outboundTo,
       bodyText: trimmedBody,
     });
@@ -872,7 +891,7 @@ export async function sendWhatsAppTextMessage(params: {
       const fallbackAttempt = await postWhatsAppGraphMessage({
         graphVersion: cfg.graphVersion,
         phoneNumberId: effectivePhoneNumberId,
-        accessToken: cfg.accessToken,
+        accessToken: effectiveAccessToken,
         to: rawDigits,
         bodyText: trimmedBody,
       });
@@ -908,7 +927,10 @@ export async function sendWhatsAppTextMessage(params: {
  * replies via WhatsApp Cloud API, and persists the outgoing AI reply.
  */
 export async function processWhatsAppBusinessWebhook(
-  payload: MetaWebhookPayload
+  payload: MetaWebhookPayload,
+  options?: {
+    routedStoresByPhoneNumberId?: Map<string, BasicStoreRow>;
+  }
 ): Promise<ProcessedWhatsAppMessageSummary[]> {
   if (!isSupabaseAdminConfigured()) {
     console.error(
@@ -940,16 +962,23 @@ export async function processWhatsAppBusinessWebhook(
       }
 
       const contacts = Array.isArray(value.contacts) ? value.contacts : [];
+      const webhookPhoneNumberId =
+        value.metadata?.phone_number_id?.trim() || null;
       const metadataPhoneNumberId =
-        value.metadata?.phone_number_id?.trim() || cfg.phoneNumberId || null;
+        webhookPhoneNumberId || cfg.phoneNumberId || null;
       const displayPhoneDigits = normalizeWhatsAppPhone(
         value.metadata?.display_phone_number
       );
 
+      const preResolvedStore =
+        options?.routedStoresByPhoneNumberId?.get(webhookPhoneNumberId ?? "") ??
+        null;
+
       const resolved = await resolveStoreAndWhatsAppChannel({
         supabase,
-        phoneNumberId: metadataPhoneNumberId,
+        phoneNumberId: webhookPhoneNumberId,
         displayPhoneNumber: value.metadata?.display_phone_number?.trim() || null,
+        preResolvedStore,
       });
 
       if (!resolved) {
@@ -1161,8 +1190,12 @@ export async function processWhatsAppBusinessWebhook(
             continue;
           }
 
-          const { customerMessage, assistantMessage, classification } =
-            assistantResult.data;
+          const {
+            customerMessage,
+            assistantMessage,
+            classification,
+            decision,
+          } = assistantResult.data;
           const aiReply = assistantMessage.content;
 
           if (wamid) {
@@ -1174,11 +1207,35 @@ export async function processWhatsAppBusinessWebhook(
             rememberProcessedMessageId(wamid);
           }
 
-          // Send AI reply back to the customer via WhatsApp Cloud API
+          if (decision.messageStatus !== "auto_sent") {
+            if (assistantMessage.status !== "pending_approval") {
+              await supabase
+                .from("messages")
+                .update({ status: "pending_approval" })
+                .eq("id", assistantMessage.id);
+            }
+            await supabase
+              .from("conversations")
+              .update({ status: "pending_approval" })
+              .eq("id", conversation.id)
+              .eq("store_id", store.id);
+
+            summaries.push({
+              messageId: wamid || null,
+              from: senderPhone,
+              conversationId: conversation.id,
+              status: "saved_pending",
+              sentViaWhatsApp: false,
+            });
+            continue;
+          }
+
+          // Send AI reply back to the customer via WhatsApp Cloud API (using dynamic store_channels or env fallback)
           const sendResult = await sendWhatsAppTextMessage({
             to: senderPhone,
             body: aiReply,
-            phoneNumberId: cfg.phoneNumberId || metadataPhoneNumberId,
+            storeId: store.id,
+            phoneNumberId: webhookPhoneNumberId || metadataPhoneNumberId,
           });
 
           if (sendResult.ok) {

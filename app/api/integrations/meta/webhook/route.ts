@@ -1,10 +1,18 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { processInstagramWebhook } from "@/lib/meta/instagram";
 import {
+  resolveInboundStoreForMetaAccount,
+  type BasicStoreRow,
+} from "@/lib/meta/store-channels";
+import {
   processWhatsAppBusinessWebhook,
   verifyMetaWebhookSignature,
   type MetaWebhookPayload,
 } from "@/lib/meta/whatsapp";
+import {
+  createAdminClient,
+  isSupabaseAdminConfigured,
+} from "@/lib/supabase/admin";
 
 /**
  * Meta Unified Webhook Verification (WhatsApp Cloud API, Instagram, Messenger)
@@ -72,12 +80,69 @@ export async function POST(request: NextRequest) {
   try {
     switch (payload.object) {
       case "whatsapp_business_account": {
-        await processWhatsAppBusinessWebhook(payload);
+        const routedStoresByPhoneNumberId = new Map<string, BasicStoreRow>();
+
+        if (isSupabaseAdminConfigured()) {
+          const supabase = createAdminClient();
+          const phoneNumberIds = new Set<string>();
+
+          for (const entry of payload.entry ?? []) {
+            for (const change of entry?.changes ?? []) {
+              const phoneId =
+                change?.value?.metadata?.phone_number_id?.trim() ?? "";
+              phoneNumberIds.add(phoneId);
+            }
+          }
+
+          await Promise.all(
+            Array.from(phoneNumberIds).map(async (phoneId) => {
+              const resolved = await resolveInboundStoreForMetaAccount({
+                supabase,
+                channel: "whatsapp",
+                externalAccountId: phoneId || null,
+              });
+              if (resolved?.store) {
+                routedStoresByPhoneNumberId.set(phoneId, resolved.store);
+              }
+            })
+          );
+        }
+
+        await processWhatsAppBusinessWebhook(payload, {
+          routedStoresByPhoneNumberId,
+        });
         break;
       }
 
       case "instagram": {
-        await processInstagramWebhook(payload);
+        const routedStoresByEntryId = new Map<string, BasicStoreRow>();
+
+        if (isSupabaseAdminConfigured()) {
+          const supabase = createAdminClient();
+          const entryIds = new Set<string>();
+
+          for (const entry of payload.entry ?? []) {
+            const entryId = entry?.id?.trim() ?? "";
+            entryIds.add(entryId);
+          }
+
+          await Promise.all(
+            Array.from(entryIds).map(async (entryId) => {
+              const resolved = await resolveInboundStoreForMetaAccount({
+                supabase,
+                channel: "instagram",
+                externalAccountId: entryId || null,
+              });
+              if (resolved?.store) {
+                routedStoresByEntryId.set(entryId, resolved.store);
+              }
+            })
+          );
+        }
+
+        await processInstagramWebhook(payload, {
+          routedStoresByEntryId,
+        });
         break;
       }
 

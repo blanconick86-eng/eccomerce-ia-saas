@@ -15,7 +15,9 @@ import {
   parseInstagramThreadMeta,
   sendInstagramTextMessage,
 } from "@/lib/meta/instagram";
+import { findActiveStoreChannelForStore } from "@/lib/meta/store-channels";
 import {
+  DEFAULT_WHATSAPP_CHANNEL_NAME,
   parseWhatsAppThreadMeta,
   sendWhatsAppTextMessage,
 } from "@/lib/meta/whatsapp";
@@ -134,7 +136,10 @@ export async function GET() {
 
   const existingInstagramChannel =
     channels.find((ch) => ch.type === "instagram") ?? null;
+  const existingWhatsAppChannel =
+    channels.find((ch) => ch.type === "whatsapp") ?? null;
   let needsVirtualInstagramChannel = false;
+  let needsVirtualWhatsAppChannel = false;
 
   const enriched = rawConversations.map((row) => {
     let resolvedChannel = normalizeChannelRelation(row.channels);
@@ -147,6 +152,20 @@ export async function GET() {
           id: "instagram-meta-virtual",
           name: DEFAULT_INSTAGRAM_CHANNEL_NAME,
           type: "instagram",
+        };
+      }
+    } else if (
+      !resolvedChannel &&
+      parseWhatsAppThreadMeta(row.external_thread_id)
+    ) {
+      if (existingWhatsAppChannel) {
+        resolvedChannel = existingWhatsAppChannel;
+      } else {
+        needsVirtualWhatsAppChannel = true;
+        resolvedChannel = {
+          id: "whatsapp-meta-virtual",
+          name: DEFAULT_WHATSAPP_CHANNEL_NAME,
+          type: "whatsapp",
         };
       }
     }
@@ -164,16 +183,27 @@ export async function GET() {
     };
   });
 
-  const effectiveChannels = needsVirtualInstagramChannel
-    ? [
-        ...channels,
-        {
-          id: "instagram-meta-virtual",
-          name: DEFAULT_INSTAGRAM_CHANNEL_NAME,
-          type: "instagram",
-        },
-      ]
-    : channels;
+  const effectiveChannels = [
+    ...channels,
+    ...(needsVirtualWhatsAppChannel
+      ? [
+          {
+            id: "whatsapp-meta-virtual",
+            name: DEFAULT_WHATSAPP_CHANNEL_NAME,
+            type: "whatsapp",
+          },
+        ]
+      : []),
+    ...(needsVirtualInstagramChannel
+      ? [
+          {
+            id: "instagram-meta-virtual",
+            name: DEFAULT_INSTAGRAM_CHANNEL_NAME,
+            type: "instagram",
+          },
+        ]
+      : []),
+  ];
 
   return NextResponse.json({
     conversations: enriched,
@@ -289,6 +319,7 @@ export async function PATCH(request: NextRequest) {
   const rawExternalThreadId = (
     ownerConv as { external_thread_id?: string | null }
   ).external_thread_id;
+  const waThreadMeta = parseWhatsAppThreadMeta(rawExternalThreadId);
   const igThreadMeta = parseInstagramThreadMeta(rawExternalThreadId);
 
   if (
@@ -362,12 +393,9 @@ export async function PATCH(request: NextRequest) {
     };
   } else if (
     (action === "approve" || action === "edit_and_approve") &&
-    convChannel?.type === "whatsapp"
+    (convChannel?.type === "whatsapp" || (!convChannel && Boolean(waThreadMeta)))
   ) {
-    const waMeta = parseWhatsAppThreadMeta(
-      (ownerConv as { external_thread_id?: string | null }).external_thread_id
-    );
-    if (!waMeta?.from) {
+    if (!waThreadMeta?.from) {
       return NextResponse.json(
         { error: "Conversation is missing WhatsApp recipient phone metadata" },
         { status: 400 }
@@ -379,10 +407,18 @@ export async function PATCH(request: NextRequest) {
         ? content
         : targetMessage.content;
 
+    const storeWaChannel = await findActiveStoreChannelForStore({
+      storeId: store.id,
+      channel: "whatsapp",
+    });
+
     const sendResult = await sendWhatsAppTextMessage({
-      to: waMeta.from,
+      to: waThreadMeta.from,
       body: finalContent,
-      phoneNumberId: waMeta.phone_number_id,
+      storeId: store.id,
+      phoneNumberId:
+        storeWaChannel?.external_account_id || waThreadMeta.phone_number_id,
+      accessToken: storeWaChannel?.access_token || null,
     });
 
     if (!sendResult.ok) {
@@ -413,9 +449,18 @@ export async function PATCH(request: NextRequest) {
         ? content
         : targetMessage.content;
 
+    const storeIgChannel = await findActiveStoreChannelForStore({
+      storeId: store.id,
+      channel: "instagram",
+    });
+
     const sendResult = await sendInstagramTextMessage({
       recipientId: igThreadMeta.sender_id,
       replyText: finalContent,
+      storeId: store.id,
+      externalAccountId:
+        storeIgChannel?.external_account_id || igThreadMeta.recipient_id,
+      accessToken: storeIgChannel?.access_token || null,
     });
 
     if (!sendResult.ok) {

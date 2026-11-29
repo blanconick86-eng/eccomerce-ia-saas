@@ -825,6 +825,24 @@ export const translations = {
           copyWebhookBtn: "Copiar URL",
           copiedWebhookBtn: "¡URL copiada!",
           goToConversationsBtn: "Ver chats en Conversaciones",
+          storeFormTitle: "Credenciales de WhatsApp de tu tienda (store_channels)",
+          storeFormSubtitle:
+            "Guardá el Phone Number ID y Access Token propios de esta tienda para enrutar mensajes entrantes y responder dinámicamente.",
+          storeConfiguredBadge: "Conectado en esta tienda",
+          accountIdLabel: "Phone Number ID (external_account_id)",
+          accountIdPlaceholder: "Ej: 105928374650192",
+          tokenInputLabel: "WhatsApp Access Token (access_token)",
+          tokenPlaceholderNew: "Pegá tu token permanente EAAB...",
+          tokenPlaceholderSavedPrefix: "Token guardado",
+          tokenPlaceholderSavedSuffix: "Pegá uno nuevo para reemplazarlo",
+          savedTokenLabel: "Token guardado (enmascarado)",
+          savedAccountIdLabel: "Phone Number ID activo",
+          saveCredentialsBtn: "Guardar credenciales de WhatsApp",
+          savingCredentials: "Guardando...",
+          saveSuccessNotice:
+            "Credenciales de WhatsApp guardadas correctamente para esta tienda.",
+          saveErrorFallback:
+            "No pudimos guardar las credenciales de WhatsApp en store_channels.",
         },
         instagramSection: {
           title: "Instagram DM",
@@ -851,6 +869,24 @@ export const translations = {
           copyWebhookBtn: "Copiar URL",
           copiedWebhookBtn: "¡URL copiada!",
           goToConversationsBtn: "Ver DMs en Conversaciones",
+          storeFormTitle: "Credenciales de Instagram de tu tienda (store_channels)",
+          storeFormSubtitle:
+            "Guardá el Instagram Account ID (entry.id) y Access Token propios de esta tienda para enrutar DMs y responder desde tu cuenta.",
+          storeConfiguredBadge: "Conectado en esta tienda",
+          accountIdLabel: "Instagram Account ID (external_account_id)",
+          accountIdPlaceholder: "Ej: 17841400000000000",
+          tokenInputLabel: "Instagram Access Token (access_token)",
+          tokenPlaceholderNew: "Pegá tu token IGA... o EAAB...",
+          tokenPlaceholderSavedPrefix: "Token guardado",
+          tokenPlaceholderSavedSuffix: "Pegá uno nuevo para reemplazarlo",
+          savedTokenLabel: "Token guardado (enmascarado)",
+          savedAccountIdLabel: "Instagram Account ID activo",
+          saveCredentialsBtn: "Guardar credenciales de Instagram",
+          savingCredentials: "Guardando...",
+          saveSuccessNotice:
+            "Credenciales de Instagram guardadas correctamente para esta tienda.",
+          saveErrorFallback:
+            "No pudimos guardar las credenciales de Instagram en store_channels.",
         },
       },
       knowledge: {
@@ -1861,6 +1897,24 @@ export const translations = {
           copyWebhookBtn: "Copy URL",
           copiedWebhookBtn: "URL copied!",
           goToConversationsBtn: "View chats in Conversations",
+          storeFormTitle: "Your store's WhatsApp credentials (store_channels)",
+          storeFormSubtitle:
+            "Save this store's dedicated Phone Number ID and Access Token to route inbound messages and send dynamic replies.",
+          storeConfiguredBadge: "Connected for this store",
+          accountIdLabel: "Phone Number ID (external_account_id)",
+          accountIdPlaceholder: "e.g., 105928374650192",
+          tokenInputLabel: "WhatsApp Access Token (access_token)",
+          tokenPlaceholderNew: "Paste your permanent EAAB... token",
+          tokenPlaceholderSavedPrefix: "Saved token",
+          tokenPlaceholderSavedSuffix: "Paste a new token to replace it",
+          savedTokenLabel: "Saved token (masked)",
+          savedAccountIdLabel: "Active Phone Number ID",
+          saveCredentialsBtn: "Save WhatsApp credentials",
+          savingCredentials: "Saving...",
+          saveSuccessNotice:
+            "WhatsApp credentials saved successfully for this store.",
+          saveErrorFallback:
+            "Could not save WhatsApp credentials in store_channels.",
         },
         instagramSection: {
           title: "Instagram DM",
@@ -1887,6 +1941,24 @@ export const translations = {
           copyWebhookBtn: "Copy URL",
           copiedWebhookBtn: "URL copied!",
           goToConversationsBtn: "View DMs in Conversations",
+          storeFormTitle: "Your store's Instagram credentials (store_channels)",
+          storeFormSubtitle:
+            "Save this store's Instagram Account ID (entry.id) and Access Token to route incoming DMs and reply from your account.",
+          storeConfiguredBadge: "Connected for this store",
+          accountIdLabel: "Instagram Account ID (external_account_id)",
+          accountIdPlaceholder: "e.g., 17841400000000000",
+          tokenInputLabel: "Instagram Access Token (access_token)",
+          tokenPlaceholderNew: "Paste your IGA... or EAAB... token",
+          tokenPlaceholderSavedPrefix: "Saved token",
+          tokenPlaceholderSavedSuffix: "Paste a new token to replace it",
+          savedTokenLabel: "Saved token (masked)",
+          savedAccountIdLabel: "Active Instagram Account ID",
+          saveCredentialsBtn: "Save Instagram credentials",
+          savingCredentials: "Saving...",
+          saveSuccessNotice:
+            "Instagram credentials saved successfully for this store.",
+          saveErrorFallback:
+            "Could not save Instagram credentials in store_channels.",
         },
       },
       knowledge: {
