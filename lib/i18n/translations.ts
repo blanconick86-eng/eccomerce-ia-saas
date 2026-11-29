@@ -17,6 +17,7 @@ export const translations = {
         web: "Chat web",
         email: "Email",
         whatsapp: "WhatsApp",
+        instagram: "Instagram",
       },
       activityStatus: {
         approved: "Aprobada",
@@ -567,6 +568,7 @@ export const translations = {
           mercadolibre: "Mercado Libre",
           amazon: "Amazon",
           whatsapp: "WhatsApp",
+          instagram: "Instagram",
         },
         emailFromLabel: "De",
         emailSubjectLabel: "Asunto",
@@ -579,6 +581,9 @@ export const translations = {
         waContactLabel: "Contacto WhatsApp",
         waPhoneLabel: "Teléfono",
         waSentSuccess: "Respuesta enviada por WhatsApp Cloud API a",
+        igUserLabel: "Usuario Instagram",
+        igIdLabel: "IGSID",
+        igSentSuccess: "Respuesta enviada por Instagram DM a",
         statusLabels: {
           pending_approval: "Pendiente de aprobación",
           auto_sent: "Enviada automáticamente",
@@ -645,9 +650,9 @@ export const translations = {
           },
           {
             id: "meta_social",
-            title: "Instagram y Messenger (Meta)",
+            title: "Facebook Messenger (Meta)",
             description:
-              "El webhook unificado de Meta ya está preparado para sumar mensajes directos de Instagram y Facebook Messenger en el próximo paso.",
+              "El webhook unificado de Meta ya está preparado para sumar mensajes de páginas de Facebook Messenger en el próximo paso.",
           },
         ],
         loading: "Cargando canales...",
@@ -820,6 +825,32 @@ export const translations = {
           copyWebhookBtn: "Copiar URL",
           copiedWebhookBtn: "¡URL copiada!",
           goToConversationsBtn: "Ver chats en Conversaciones",
+        },
+        instagramSection: {
+          title: "Instagram DM",
+          subtitle:
+            "Recibí mensajes directos reales de Instagram en la bandeja unificada, generá borradores con IA (catálogo, políticas y pedidos de Shopify) y enviá respuestas al aprobar.",
+          metaUnifiedBadge: "Webhook Unificado Meta",
+          channelBadge: "Instagram",
+          configuredBadge: "INSTAGRAM_ACCESS_TOKEN configurado",
+          missingConfigBadge: "Falta INSTAGRAM_ACCESS_TOKEN",
+          statusTitle: "Estado de credenciales de Instagram en el servidor",
+          configuredDesc:
+            "Se detectó INSTAGRAM_ACCESS_TOKEN cargado en el servidor. El canal está listo para recibir DMs y enviar respuestas aprobadas.",
+          missingConfigDesc:
+            "Configurá INSTAGRAM_ACCESS_TOKEN (junto con META_VERIFY_TOKEN y META_APP_SECRET) en las variables de entorno de Vercel / .env.local.",
+          accessTokenEnvLabel: "INSTAGRAM_ACCESS_TOKEN",
+          verifyTokenEnvLabel: "META_VERIFY_TOKEN",
+          appSecretEnvLabel: "META_APP_SECRET",
+          envLoaded: "Cargado",
+          envMissing: "Falta configurar",
+          graphVersionLabel: "Graph API",
+          webhookTitle: "URL del Webhook de Instagram (Meta App Dashboard)",
+          webhookHelper:
+            "Pegá esta URL en Meta for Developers → Instagram → Configuración de Webhooks (suscribite al evento messages) usando tu META_VERIFY_TOKEN.",
+          copyWebhookBtn: "Copiar URL",
+          copiedWebhookBtn: "¡URL copiada!",
+          goToConversationsBtn: "Ver DMs en Conversaciones",
         },
       },
       knowledge: {
@@ -1023,6 +1054,7 @@ export const translations = {
         web: "Web chat",
         email: "Email",
         whatsapp: "WhatsApp",
+        instagram: "Instagram",
       },
       activityStatus: {
         approved: "Approved",
@@ -1572,6 +1604,7 @@ export const translations = {
           mercadolibre: "Mercado Libre",
           amazon: "Amazon",
           whatsapp: "WhatsApp",
+          instagram: "Instagram",
         },
         emailFromLabel: "From",
         emailSubjectLabel: "Subject",
@@ -1584,6 +1617,9 @@ export const translations = {
         waContactLabel: "WhatsApp Contact",
         waPhoneLabel: "Phone",
         waSentSuccess: "Reply sent via WhatsApp Cloud API to",
+        igUserLabel: "Instagram User",
+        igIdLabel: "IGSID",
+        igSentSuccess: "Reply sent via Instagram DM to",
         statusLabels: {
           pending_approval: "Pending approval",
           auto_sent: "Auto-sent",
@@ -1650,9 +1686,9 @@ export const translations = {
           },
           {
             id: "meta_social",
-            title: "Instagram & Messenger (Meta)",
+            title: "Facebook Messenger (Meta)",
             description:
-              "The unified Meta webhook is already wired with stubs to connect Instagram Direct and Facebook Messenger next.",
+              "The unified Meta webhook is already wired with stubs to connect Facebook Messenger pages next.",
           },
         ],
         loading: "Loading channels...",
@@ -1825,6 +1861,32 @@ export const translations = {
           copyWebhookBtn: "Copy URL",
           copiedWebhookBtn: "URL copied!",
           goToConversationsBtn: "View chats in Conversations",
+        },
+        instagramSection: {
+          title: "Instagram DM",
+          subtitle:
+            "Receive live Instagram Direct Messages in the unified inbox, generate grounded AI drafts (catalog, policies, and Shopify orders), and send replies on approval.",
+          metaUnifiedBadge: "Unified Meta Webhook",
+          channelBadge: "Instagram",
+          configuredBadge: "INSTAGRAM_ACCESS_TOKEN configured",
+          missingConfigBadge: "Missing INSTAGRAM_ACCESS_TOKEN",
+          statusTitle: "Instagram server credentials status",
+          configuredDesc:
+            "INSTAGRAM_ACCESS_TOKEN is loaded on the server. Ready to receive DMs and send approved replies.",
+          missingConfigDesc:
+            "Set INSTAGRAM_ACCESS_TOKEN (along with META_VERIFY_TOKEN and META_APP_SECRET) in Vercel / .env.local.",
+          accessTokenEnvLabel: "INSTAGRAM_ACCESS_TOKEN",
+          verifyTokenEnvLabel: "META_VERIFY_TOKEN",
+          appSecretEnvLabel: "META_APP_SECRET",
+          envLoaded: "Loaded",
+          envMissing: "Missing",
+          graphVersionLabel: "Graph API",
+          webhookTitle: "Instagram Webhook URL (Meta App Dashboard)",
+          webhookHelper:
+            "Paste this URL in Meta for Developers → Instagram → Webhook Configuration (subscribe to the messages event) using your META_VERIFY_TOKEN.",
+          copyWebhookBtn: "Copy URL",
+          copiedWebhookBtn: "URL copied!",
+          goToConversationsBtn: "View DMs in Conversations",
         },
       },
       knowledge: {

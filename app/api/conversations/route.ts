@@ -10,6 +10,12 @@ import {
   parseMercadoLibreThreadMeta,
 } from "@/lib/mercadolibre/simulated";
 import {
+  DEFAULT_INSTAGRAM_CHANNEL_NAME,
+  attachInstagramExternalMessageIdIfSupported,
+  parseInstagramThreadMeta,
+  sendInstagramTextMessage,
+} from "@/lib/meta/instagram";
+import {
   parseWhatsAppThreadMeta,
   sendWhatsAppTextMessage,
 } from "@/lib/meta/whatsapp";
@@ -126,19 +132,53 @@ export async function GET() {
     messagesByConv.set(msg.conversation_id, list);
   }
 
-  const enriched = rawConversations.map((row) => ({
-    id: row.id,
-    store_id: row.store_id,
-    channel_id: row.channel_id ?? null,
-    external_thread_id: row.external_thread_id ?? null,
-    status: row.status,
-    language: row.language,
-    created_at: row.created_at,
-    channel: normalizeChannelRelation(row.channels),
-    messages: messagesByConv.get(row.id) ?? [],
-  }));
+  const existingInstagramChannel =
+    channels.find((ch) => ch.type === "instagram") ?? null;
+  let needsVirtualInstagramChannel = false;
 
-  return NextResponse.json({ conversations: enriched, channels });
+  const enriched = rawConversations.map((row) => {
+    let resolvedChannel = normalizeChannelRelation(row.channels);
+    if (!resolvedChannel && parseInstagramThreadMeta(row.external_thread_id)) {
+      if (existingInstagramChannel) {
+        resolvedChannel = existingInstagramChannel;
+      } else {
+        needsVirtualInstagramChannel = true;
+        resolvedChannel = {
+          id: "instagram-meta-virtual",
+          name: DEFAULT_INSTAGRAM_CHANNEL_NAME,
+          type: "instagram",
+        };
+      }
+    }
+
+    return {
+      id: row.id,
+      store_id: row.store_id,
+      channel_id: row.channel_id ?? null,
+      external_thread_id: row.external_thread_id ?? null,
+      status: row.status,
+      language: row.language,
+      created_at: row.created_at,
+      channel: resolvedChannel,
+      messages: messagesByConv.get(row.id) ?? [],
+    };
+  });
+
+  const effectiveChannels = needsVirtualInstagramChannel
+    ? [
+        ...channels,
+        {
+          id: "instagram-meta-virtual",
+          name: DEFAULT_INSTAGRAM_CHANNEL_NAME,
+          type: "instagram",
+        },
+      ]
+    : channels;
+
+  return NextResponse.json({
+    conversations: enriched,
+    channels: effectiveChannels,
+  });
 }
 
 export async function PATCH(request: NextRequest) {
@@ -238,6 +278,18 @@ export async function PATCH(request: NextRequest) {
         id: string | null;
       }
     | undefined;
+  let instagramDelivery:
+    | {
+        sent: true;
+        to: string;
+        id: string | null;
+      }
+    | undefined;
+
+  const rawExternalThreadId = (
+    ownerConv as { external_thread_id?: string | null }
+  ).external_thread_id;
+  const igThreadMeta = parseInstagramThreadMeta(rawExternalThreadId);
 
   if (
     (action === "approve" || action === "edit_and_approve") &&
@@ -345,6 +397,47 @@ export async function PATCH(request: NextRequest) {
       to: sendResult.recipientUsed,
       id: sendResult.externalMessageId,
     };
+  } else if (
+    (action === "approve" || action === "edit_and_approve") &&
+    (convChannel?.type === "instagram" || (!convChannel && Boolean(igThreadMeta)))
+  ) {
+    if (!igThreadMeta?.sender_id) {
+      return NextResponse.json(
+        { error: "Conversation is missing Instagram recipient IGSID metadata" },
+        { status: 400 }
+      );
+    }
+
+    const finalContent =
+      action === "edit_and_approve" && content
+        ? content
+        : targetMessage.content;
+
+    const sendResult = await sendInstagramTextMessage({
+      recipientId: igThreadMeta.sender_id,
+      replyText: finalContent,
+    });
+
+    if (!sendResult.ok) {
+      return NextResponse.json(
+        { error: `Failed to send Instagram reply: ${sendResult.error}` },
+        { status: 502 }
+      );
+    }
+
+    if (sendResult.externalMessageId) {
+      await attachInstagramExternalMessageIdIfSupported(
+        supabase,
+        messageId,
+        sendResult.externalMessageId
+      );
+    }
+
+    instagramDelivery = {
+      sent: true,
+      to: sendResult.recipientUsed,
+      id: sendResult.externalMessageId,
+    };
   }
 
   const updateFields =
@@ -386,5 +479,6 @@ export async function PATCH(request: NextRequest) {
     ...(emailDelivery ? { emailDelivery } : {}),
     ...(mercadoLibreDelivery ? { mercadoLibreDelivery } : {}),
     ...(whatsAppDelivery ? { whatsAppDelivery } : {}),
+    ...(instagramDelivery ? { instagramDelivery } : {}),
   });
 }

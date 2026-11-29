@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { processInstagramWebhook } from "@/lib/meta/instagram";
 import {
   processWhatsAppBusinessWebhook,
   verifyMetaWebhookSignature,
@@ -76,10 +77,7 @@ export async function POST(request: NextRequest) {
       }
 
       case "instagram": {
-        // Stub ready for Instagram Direct Messaging integration
-        console.log("[Meta Webhook] Instagram event received (stub):", {
-          entries: payload.entry?.length ?? 0,
-        });
+        await processInstagramWebhook(payload);
         break;
       }
 

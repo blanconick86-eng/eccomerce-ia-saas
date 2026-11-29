@@ -22,6 +22,7 @@ import { useLanguage } from "@/lib/i18n/language-context";
 import { parseMercadoLibreThreadMeta } from "@/lib/mercadolibre/simulated";
 import {
   formatWhatsAppPhoneDisplay,
+  parseInstagramThreadMeta,
   parseWhatsAppThreadMeta,
 } from "@/lib/meta/shared";
 import type { SafetyReason } from "@/lib/ai/groq";
@@ -90,6 +91,30 @@ function formatChannelDisplayLabel(
   return `${typeLabel} · ${trimmedName}`;
 }
 
+function InstagramIcon({
+  className,
+}: {
+  className?: string;
+  "aria-hidden"?: boolean | "true" | "false";
+}) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <rect width="20" height="20" x="2" y="2" rx="5" ry="5" />
+      <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+      <line x1="17.5" x2="17.51" y1="6.5" y2="6.5" />
+    </svg>
+  );
+}
+
 function getChannelFilterIcon(type: string) {
   switch (type) {
     case "email":
@@ -100,6 +125,8 @@ function getChannelFilterIcon(type: string) {
       return Package;
     case "whatsapp":
       return MessageCircle;
+    case "instagram":
+      return InstagramIcon;
     default:
       return Globe;
   }
@@ -151,6 +178,9 @@ export default function ConversationsPage() {
     itemTitle: string | null;
   } | null>(null);
   const [waSentBanner, setWaSentBanner] = useState<{
+    to: string;
+  } | null>(null);
+  const [igSentBanner, setIgSentBanner] = useState<{
     to: string;
   } | null>(null);
 
@@ -280,6 +310,7 @@ export default function ConversationsPage() {
     setEmailSentBanner(null);
     setMlSentBanner(null);
     setWaSentBanner(null);
+    setIgSentBanner(null);
 
     try {
       const response = await fetch("/api/conversations", {
@@ -310,6 +341,10 @@ export default function ConversationsPage() {
           sent?: boolean;
           to?: string;
         };
+        instagramDelivery?: {
+          sent?: boolean;
+          to?: string;
+        };
         error?: string;
       };
 
@@ -335,6 +370,12 @@ export default function ConversationsPage() {
       if (payload.whatsAppDelivery?.sent && payload.whatsAppDelivery.to) {
         setWaSentBanner({
           to: formatWhatsAppPhoneDisplay(payload.whatsAppDelivery.to),
+        });
+      }
+
+      if (payload.instagramDelivery?.sent && payload.instagramDelivery.to) {
+        setIgSentBanner({
+          to: payload.instagramDelivery.to,
         });
       }
 
@@ -403,6 +444,15 @@ export default function ConversationsPage() {
       return (
         <span className="inline-flex max-w-full items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-800 ring-1 ring-inset ring-emerald-200">
           <MessageCircle className="h-3 w-3 shrink-0" aria-hidden="true" />
+          <span className="truncate">{displayLabel}</span>
+        </span>
+      );
+    }
+
+    if (channel.type === "instagram") {
+      return (
+        <span className="inline-flex max-w-full items-center gap-1 rounded-full bg-pink-50 px-2 py-0.5 text-[11px] font-medium text-pink-800 ring-1 ring-inset ring-pink-200">
+          <InstagramIcon className="h-3 w-3 shrink-0" aria-hidden="true" />
           <span className="truncate">{displayLabel}</span>
         </span>
       );
@@ -795,6 +845,19 @@ export default function ConversationsPage() {
         </div>
       )}
 
+      {igSentBanner && (
+        <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">
+          <CheckCircle2
+            className="h-4 w-4 shrink-0 text-emerald-600"
+            aria-hidden="true"
+          />
+          <span>
+            {t.dashboard.conversations.igSentSuccess}{" "}
+            <strong className="font-semibold">{igSentBanner.to}</strong>.
+          </span>
+        </div>
+      )}
+
       {isLoading ? (
         <div className="flex items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white p-12 text-sm text-slate-500">
           <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -824,6 +887,9 @@ export default function ConversationsPage() {
                       ? parseMercadoLibreThreadMeta(conv.external_thread_id)
                       : null;
                   const waListMeta = parseWhatsAppThreadMeta(
+                    conv.external_thread_id
+                  );
+                  const igListMeta = parseInstagramThreadMeta(
                     conv.external_thread_id
                   );
                   const isSelected = activeConversation?.id === conv.id;
@@ -860,6 +926,13 @@ export default function ConversationsPage() {
                           {waListMeta.contact_name
                             ? `${waListMeta.contact_name} · ${formatWhatsAppPhoneDisplay(waListMeta.from)}`
                             : formatWhatsAppPhoneDisplay(waListMeta.from)}
+                        </p>
+                      )}
+                      {igListMeta && (
+                        <p className="mt-2 truncate text-[11px] font-semibold text-pink-800">
+                          {igListMeta.username
+                            ? `@${igListMeta.username} · ${igListMeta.sender_id}`
+                            : `${t.dashboard.conversations.igIdLabel} · ${igListMeta.sender_id}`}
                         </p>
                       )}
                       <p className="mt-2 line-clamp-2 text-xs font-medium text-slate-800">
@@ -1001,6 +1074,38 @@ export default function ConversationsPage() {
                               </strong>{" "}
                               <code className="font-mono">
                                 {formatWhatsAppPhoneDisplay(waMeta.from)}
+                              </code>
+                            </span>
+                          </div>
+                        );
+                      }
+
+                      const igMeta = parseInstagramThreadMeta(
+                        activeConversation.external_thread_id
+                      );
+                      if (igMeta) {
+                        return (
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-pink-200/90 bg-pink-50/70 px-3 py-1.5 text-xs text-pink-950">
+                            <span className="inline-flex items-center gap-1.5">
+                              <InstagramIcon
+                                className="h-3.5 w-3.5 shrink-0 text-pink-600"
+                                aria-hidden="true"
+                              />
+                              <span>
+                                <strong>
+                                  {t.dashboard.conversations.igUserLabel}:
+                                </strong>{" "}
+                                {igMeta.username
+                                  ? `@${igMeta.username}`
+                                  : igMeta.sender_id}
+                              </span>
+                            </span>
+                            <span>
+                              <strong>
+                                {t.dashboard.conversations.igIdLabel}:
+                              </strong>{" "}
+                              <code className="font-mono">
+                                {igMeta.sender_id}
                               </code>
                             </span>
                           </div>

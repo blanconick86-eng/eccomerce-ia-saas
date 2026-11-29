@@ -8,6 +8,7 @@ export const CHANNEL_TYPES = [
   "mercadolibre",
   "amazon",
   "whatsapp",
+  "instagram",
 ] as const;
 
 export const ACTIVE_CHANNEL_TYPES = [
