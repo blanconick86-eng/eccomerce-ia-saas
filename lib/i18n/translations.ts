@@ -821,7 +821,7 @@ export const translations = {
           graphVersionLabel: "Graph API",
           webhookTitle: "URL del Webhook Unificado (Meta App Dashboard)",
           webhookHelper:
-            "Pegá esta URL en Meta for Developers → WhatsApp → Configuración → Webhook (suscribite al campo messages). También soporta eventos futuros de Instagram y Messenger.",
+            "Pegá esta URL en Meta for Developers → WhatsApp → Configuración → Webhook y suscribite a los campos messages y account_update. También recibe eventos de Instagram y Messenger.",
           copyWebhookBtn: "Copiar URL",
           copiedWebhookBtn: "¡URL copiada!",
           goToConversationsBtn: "Ver chats en Conversaciones",
@@ -843,6 +843,35 @@ export const translations = {
             "Credenciales de WhatsApp guardadas correctamente.",
           saveErrorFallback:
             "No pudimos guardar las credenciales de WhatsApp en store_channels.",
+          manualBackupBadge: "Opción manual / respaldo",
+          embeddedSignup: {
+            title: "Conexión rápida con Meta (Embedded Signup)",
+            subtitle:
+              "Autorizá WhatsApp Business en la ventana oficial de Meta. StoreOne vincula el número, habilita los webhooks y lo registra en Cloud API.",
+            pinLabel: "PIN de verificación en dos pasos de WhatsApp",
+            pinPlaceholder: "6 dígitos",
+            pinHelper:
+              "Elegí un PIN de 6 dígitos para registrar el número y guardalo: Meta lo usará como verificación en dos pasos.",
+            pinValidationError:
+              "Ingresá un PIN numérico de exactamente 6 dígitos.",
+            recommendedBadge: "Recomendado · 1 clic",
+            connectBtn: "Conectar WhatsApp con Meta (1 clic)",
+            reconnectBtn: "Reconectar WhatsApp con Meta (1 clic)",
+            loadingPopup: "Esperando autorización en la ventana de Meta...",
+            completingSetup:
+              "Autorizando, suscribiendo webhooks y registrando el número en Meta...",
+            successTitle: "¡WhatsApp Business conectado correctamente!",
+            connectedPhoneLabel: "Phone Number ID conectado",
+            connectedWabaLabel: "WABA ID",
+            cancelledError:
+              "Se canceló el inicio de sesión en Meta antes de finalizar la conexión.",
+            sdkLoadError:
+              "No se pudo cargar el SDK oficial de Meta (connect.facebook.net). Verificá tu conexión o bloqueadores de anuncios.",
+            missingEnvErrorPrefix:
+              "Faltan variables públicas para Embedded Signup:",
+            genericError:
+              "No pudimos completar la conexión automática con Meta.",
+          },
         },
         instagramSection: {
           title: "Instagram DM",
@@ -1893,7 +1922,7 @@ export const translations = {
           graphVersionLabel: "Graph API",
           webhookTitle: "Unified Webhook URL (Meta App Dashboard)",
           webhookHelper:
-            "Paste this URL in Meta for Developers → WhatsApp → Configuration → Webhook (subscribe to the messages field). Also ready for Instagram and Messenger.",
+            "Paste this URL in Meta for Developers → WhatsApp → Configuration → Webhook and subscribe to the messages and account_update fields. Also receives Instagram and Messenger events.",
           copyWebhookBtn: "Copy URL",
           copiedWebhookBtn: "URL copied!",
           goToConversationsBtn: "View chats in Conversations",
@@ -1914,6 +1943,35 @@ export const translations = {
           saveSuccessNotice: "WhatsApp credentials saved successfully.",
           saveErrorFallback:
             "Could not save WhatsApp credentials in store_channels.",
+          manualBackupBadge: "Manual / backup option",
+          embeddedSignup: {
+            title: "1-Click Meta Connection (Embedded Signup)",
+            subtitle:
+              "Authorize WhatsApp Business in Meta's official dialog. StoreOne links the number, enables webhooks, and registers it for Cloud API.",
+            pinLabel: "WhatsApp two-step verification PIN",
+            pinPlaceholder: "6 digits",
+            pinHelper:
+              "Choose a 6-digit PIN to register the number and keep it somewhere safe: Meta uses it for two-step verification.",
+            pinValidationError:
+              "Enter a numeric PIN that is exactly 6 digits.",
+            recommendedBadge: "Recommended · 1-click",
+            connectBtn: "Connect WhatsApp with Meta (1-click)",
+            reconnectBtn: "Reconnect WhatsApp with Meta (1-click)",
+            loadingPopup: "Waiting for authorization in Meta's popup...",
+            completingSetup:
+              "Authorizing, subscribing webhooks, and registering the number with Meta...",
+            successTitle: "WhatsApp Business connected successfully!",
+            connectedPhoneLabel: "Connected Phone Number ID",
+            connectedWabaLabel: "WABA ID",
+            cancelledError:
+              "Meta authorization was cancelled before completing setup.",
+            sdkLoadError:
+              "Could not load Meta's official SDK (connect.facebook.net). Check your connection or ad blockers.",
+            missingEnvErrorPrefix:
+              "Missing public environment variables for Embedded Signup:",
+            genericError:
+              "Could not complete automatic WhatsApp connection with Meta.",
+          },
         },
         instagramSection: {
           title: "Instagram DM",

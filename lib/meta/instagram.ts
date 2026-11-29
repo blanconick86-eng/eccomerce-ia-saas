@@ -582,7 +582,7 @@ export async function sendInstagramTextMessage(params: {
   }
 
   const graphVersion =
-    process.env.META_GRAPH_VERSION?.trim() || "v25.0";
+    process.env.META_GRAPH_VERSION?.trim() || DEFAULT_META_GRAPH_VERSION;
   const isInstagramLoginToken = accessToken.startsWith("IGA");
   const baseHost = isInstagramLoginToken
     ? "https://graph.instagram.com"

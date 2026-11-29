@@ -4,7 +4,7 @@ export const META_WEBHOOK_URL =
 export const INSTAGRAM_WEBHOOK_URL =
   "https://www.storeoneapp.online/api/integrations/meta/webhook";
 
-export const DEFAULT_META_GRAPH_VERSION = "v25.0";
+export const DEFAULT_META_GRAPH_VERSION = "v27.0";
 export const DEFAULT_WHATSAPP_CHANNEL_NAME = "WhatsApp";
 export const DEFAULT_INSTAGRAM_CHANNEL_NAME = "Instagram";
 export const WHATSAPP_ATTACHMENT_PLACEHOLDER = "[Archivo adjunto]";
