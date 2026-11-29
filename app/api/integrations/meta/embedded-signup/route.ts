@@ -214,25 +214,40 @@ export async function POST(request: NextRequest) {
   // Step 1: Exchange OAuth authorization `code` for a business integration `access_token`
   let accessToken = "";
   try {
-    const tokenUrl = new URL(`${GRAPH_BASE_URL}/oauth/access_token`);
-    tokenUrl.searchParams.set("client_id", appId);
-    tokenUrl.searchParams.set("client_secret", appSecret);
-    tokenUrl.searchParams.set("code", code);
-
-    const tokenRes = await fetch(tokenUrl.toString(), {
-      method: "GET",
-      headers: { Accept: "application/json" },
-      cache: "no-store",
-      signal: AbortSignal.timeout(GRAPH_TIMEOUT_MS),
-    });
+    const tokenRes = await fetch(
+      "https://graph.facebook.com/v25.0/oauth/access_token",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          client_id: appId,
+          client_secret: appSecret,
+          code,
+        }),
+        cache: "no-store",
+        signal: AbortSignal.timeout(GRAPH_TIMEOUT_MS),
+      }
+    );
 
     const rawTokenBody = await tokenRes.text().catch(() => "");
     if (!tokenRes.ok) {
+      let parsedErrorJson: unknown = rawTokenBody;
+      try {
+        parsedErrorJson = JSON.parse(rawTokenBody);
+      } catch {
+        // Keep raw body text when response is not valid JSON
+      }
+
       const detail = parseMetaGraphError(rawTokenBody, tokenRes.status);
-      console.error("[Meta Embedded Signup] Code exchange failed:", {
-        status: tokenRes.status,
-        detail,
-      });
+      console.error(
+        "[Meta Embedded Signup] Code exchange failed:",
+        JSON.stringify({
+          status: tokenRes.status,
+          error: parsedErrorJson,
+        })
+      );
       return NextResponse.json(
         {
           error: `Meta OAuth token exchange failed: ${detail}`,

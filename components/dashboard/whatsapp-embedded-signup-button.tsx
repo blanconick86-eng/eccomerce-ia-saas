@@ -32,6 +32,7 @@ export type FacebookEmbeddedSignupOptions = {
   config_id: string;
   response_type: "code";
   override_default_response_type: boolean;
+  redirect_uri?: never;
   extras: {
     setup: Record<string, unknown>;
   };
@@ -228,7 +229,8 @@ export function WhatsAppEmbeddedSignupButton({
     wabaId: "",
   });
   const authCodeRef = useRef<string>("");
-  const submittedForAttemptRef = useRef<boolean>(false);
+  const attemptPinRef = useRef<string>("");
+  const hasSubmittedRef = useRef<boolean>(false);
   const activeAttemptRef = useRef<boolean>(false);
   const fallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -254,6 +256,10 @@ export function WhatsAppEmbeddedSignupButton({
       wabaId: string;
       pin: string;
     }) => {
+      if (hasSubmittedRef.current) {
+        return;
+      }
+      hasSubmittedRef.current = true;
       clearFallbackTimer();
       setStep("submitting");
       setErrorMessage(null);
@@ -316,7 +322,7 @@ export function WhatsAppEmbeddedSignupButton({
 
   const coordinateEventsAndSubmit = useCallback(
     (allowWithoutSessionInfo = false) => {
-      if (submittedForAttemptRef.current) {
+      if (hasSubmittedRef.current) {
         return;
       }
 
@@ -331,15 +337,14 @@ export function WhatsAppEmbeddedSignupButton({
         return;
       }
 
-      submittedForAttemptRef.current = true;
       void submitToBackend({
         code,
         phoneNumberId: session.phoneNumberId,
         wabaId: session.wabaId,
-        pin: twoStepPin,
+        pin: attemptPinRef.current,
       });
     },
-    [submitToBackend, twoStepPin]
+    [submitToBackend]
   );
 
   useEffect(() => {
@@ -385,7 +390,7 @@ export function WhatsAppEmbeddedSignupButton({
       }
 
       if (parsed.event === "CANCEL" && activeAttemptRef.current) {
-        if (!authCodeRef.current) {
+        if (!authCodeRef.current && !hasSubmittedRef.current) {
           setErrorMessage(copy.cancelledError);
           setStep("idle");
           activeAttemptRef.current = false;
@@ -445,7 +450,8 @@ export function WhatsAppEmbeddedSignupButton({
       wabaId: "",
     };
     authCodeRef.current = "";
-    submittedForAttemptRef.current = false;
+    attemptPinRef.current = twoStepPin;
+    hasSubmittedRef.current = false;
     activeAttemptRef.current = true;
     clearFallbackTimer();
 
@@ -454,7 +460,7 @@ export function WhatsAppEmbeddedSignupButton({
       (response: FacebookLoginResponse) => {
         const code = response?.authResponse?.code?.trim() ?? "";
         if (!code) {
-          if (!submittedForAttemptRef.current) {
+          if (!hasSubmittedRef.current) {
             setErrorMessage((prev) => prev || copy.cancelledError);
             setStep("idle");
             activeAttemptRef.current = false;
