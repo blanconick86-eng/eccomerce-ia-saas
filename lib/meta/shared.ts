@@ -4,6 +4,9 @@ export const META_WEBHOOK_URL =
 export const INSTAGRAM_WEBHOOK_URL =
   "https://www.storeoneapp.online/api/integrations/meta/webhook";
 
+export const META_EMBEDDED_SIGNUP_REDIRECT_URI =
+  "https://www.storeoneapp.online/api/integrations/meta/embedded-signup/callback";
+
 export const DEFAULT_META_GRAPH_VERSION = "v27.0";
 export const DEFAULT_WHATSAPP_CHANNEL_NAME = "WhatsApp";
 export const DEFAULT_INSTAGRAM_CHANNEL_NAME = "Instagram";

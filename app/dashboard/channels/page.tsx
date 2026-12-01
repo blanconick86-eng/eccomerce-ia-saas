@@ -429,7 +429,9 @@ export default function ChannelsPage() {
 
   const handleEmbeddedWhatsAppSuccess = useCallback(
     (result: EmbeddedSignupSuccessPayload) => {
-      setWaAccountIdInput(result.phoneNumberId);
+      if (result.phoneNumberId) {
+        setWaAccountIdInput(result.phoneNumberId);
+      }
       setWaAccessTokenInput("");
       setWaStoreError(null);
 

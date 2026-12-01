@@ -1,76 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlertCircle, CheckCircle2, Loader2, MessageCircle } from "lucide-react";
 import { useLanguage } from "@/lib/i18n/language-context";
 import {
-  DEFAULT_META_GRAPH_VERSION,
+  META_EMBEDDED_SIGNUP_REDIRECT_URI,
   type StoreChannelPublicSummary,
 } from "@/lib/meta/shared";
 import type { Channel } from "@/types/database";
 
-export type FacebookInitParams = {
-  appId: string;
-  autoLogAppEvents?: boolean;
-  xfbml?: boolean;
-  version: string;
-};
-
-export type FacebookAuthResponse = {
-  code?: string;
-  accessToken?: string;
-  userID?: string;
-  expiresIn?: number;
-};
-
-export type FacebookLoginResponse = {
-  status?: "connected" | "not_authorized" | "unknown" | string;
-  authResponse?: FacebookAuthResponse | null;
-};
-
-export type FacebookEmbeddedSignupOptions = {
-  config_id: string;
-  response_type: "code";
-  override_default_response_type: boolean;
-  redirect_uri?: never;
-  extras: {
-    setup: Record<string, unknown>;
-  };
-};
-
-export type FacebookSdk = {
-  init: (params: FacebookInitParams) => void;
-  login: (
-    callback: (response: FacebookLoginResponse) => void,
-    options: FacebookEmbeddedSignupOptions
-  ) => void;
-};
-
-declare global {
-  interface Window {
-    FB?: FacebookSdk;
-    fbAsyncInit?: () => void;
-  }
-}
-
-type WaEmbeddedSignupMessagePayload = {
-  type?: string;
-  event?: string;
-  data?: {
-    phone_number_id?: string;
-    waba_id?: string;
-    business_id?: string;
-    current_step?: string;
-    error_message?: string;
-    error_id?: string;
-  };
-};
-
-type EmbeddedSessionInfo = {
-  received: boolean;
-  phoneNumberId: string;
-  wabaId: string;
-};
+const REDIRECT_URI = META_EMBEDDED_SIGNUP_REDIRECT_URI;
 
 export type EmbeddedSignupSuccessPayload = {
   phoneNumberId: string;
@@ -84,127 +23,6 @@ type WhatsAppEmbeddedSignupButtonProps = {
   onSuccess?: (payload: EmbeddedSignupSuccessPayload) => void;
 };
 
-const FACEBOOK_SDK_SRC = "https://connect.facebook.net/en_US/sdk.js";
-const FACEBOOK_SDK_SCRIPT_ID = "facebook-jssdk-storeone";
-const META_GRAPH_VERSION = DEFAULT_META_GRAPH_VERSION;
-const POST_MESSAGE_FALLBACK_MS = 2_500;
-
-let sdkLoadPromise: Promise<FacebookSdk> | null = null;
-let initializedAppId: string | null = null;
-
-function loadAndInitFacebookSdk(appId: string): Promise<FacebookSdk> {
-  if (typeof window === "undefined") {
-    return Promise.reject(new Error("Window is not available"));
-  }
-
-  if (window.FB) {
-    if (initializedAppId !== appId) {
-      window.FB.init({
-        appId,
-        autoLogAppEvents: true,
-        xfbml: true,
-        version: META_GRAPH_VERSION,
-      });
-      initializedAppId = appId;
-    }
-    return Promise.resolve(window.FB);
-  }
-
-  if (sdkLoadPromise) {
-    return sdkLoadPromise;
-  }
-
-  sdkLoadPromise = new Promise<FacebookSdk>((resolve, reject) => {
-    window.fbAsyncInit = () => {
-      if (!window.FB) {
-        sdkLoadPromise = null;
-        reject(new Error("window.FB was not defined after sdk.js loaded"));
-        return;
-      }
-
-      window.FB.init({
-        appId,
-        autoLogAppEvents: true,
-        xfbml: true,
-        version: META_GRAPH_VERSION,
-      });
-      initializedAppId = appId;
-      resolve(window.FB);
-    };
-
-    const existingScript = document.getElementById(
-      FACEBOOK_SDK_SCRIPT_ID
-    ) as HTMLScriptElement | null;
-
-    if (existingScript) {
-      existingScript.addEventListener(
-        "error",
-        () => {
-          sdkLoadPromise = null;
-          reject(new Error("Failed to load Facebook SDK script"));
-        },
-        { once: true }
-      );
-      return;
-    }
-
-    const script = document.createElement("script");
-    script.id = FACEBOOK_SDK_SCRIPT_ID;
-    script.src = FACEBOOK_SDK_SRC;
-    script.async = true;
-    script.defer = true;
-    script.crossOrigin = "anonymous";
-    script.onerror = () => {
-      sdkLoadPromise = null;
-      script.remove();
-      reject(new Error("Failed to load Facebook SDK script"));
-    };
-
-    document.body.appendChild(script);
-  });
-
-  return sdkLoadPromise;
-}
-
-function parseEmbeddedSignupMessage(
-  rawData: unknown
-): WaEmbeddedSignupMessagePayload | null {
-  if (!rawData) return null;
-
-  if (typeof rawData === "string") {
-    const trimmed = rawData.trim();
-    if (!trimmed.startsWith("{")) return null;
-    try {
-      const parsed = JSON.parse(trimmed) as unknown;
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        return parsed as WaEmbeddedSignupMessagePayload;
-      }
-      return null;
-    } catch {
-      return null;
-    }
-  }
-
-  if (typeof rawData === "object" && !Array.isArray(rawData)) {
-    return rawData as WaEmbeddedSignupMessagePayload;
-  }
-
-  return null;
-}
-
-function isTrustedMetaOrigin(origin: string): boolean {
-  try {
-    const parsedOrigin = new URL(origin);
-    return (
-      parsedOrigin.protocol === "https:" &&
-      (parsedOrigin.hostname === "facebook.com" ||
-        parsedOrigin.hostname.endsWith(".facebook.com"))
-    );
-  } catch {
-    return false;
-  }
-}
-
 export function WhatsAppEmbeddedSignupButton({
   isAlreadyConnected = false,
   onSuccess,
@@ -215,7 +33,7 @@ export function WhatsAppEmbeddedSignupButton({
   const appId = process.env.NEXT_PUBLIC_META_APP_ID?.trim() ?? "";
   const configId = process.env.NEXT_PUBLIC_META_EMBEDDED_CONFIG_ID?.trim() ?? "";
 
-  const [step, setStep] = useState<"idle" | "popup" | "submitting">("idle");
+  const [isRedirecting, setIsRedirecting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [twoStepPin, setTwoStepPin] = useState("");
   const [connectedResult, setConnectedResult] = useState<{
@@ -223,198 +41,95 @@ export function WhatsAppEmbeddedSignupButton({
     wabaId: string | null;
   } | null>(null);
 
-  const sessionInfoRef = useRef<EmbeddedSessionInfo>({
-    received: false,
-    phoneNumberId: "",
-    wabaId: "",
-  });
-  const authCodeRef = useRef<string>("");
-  const attemptPinRef = useRef<string>("");
-  const hasSubmittedRef = useRef<boolean>(false);
-  const activeAttemptRef = useRef<boolean>(false);
-  const fallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const hasHandledRedirectRef = useRef(false);
 
-  const clearFallbackTimer = useCallback(() => {
-    if (fallbackTimerRef.current) {
-      clearTimeout(fallbackTimerRef.current);
-      fallbackTimerRef.current = null;
-    }
+  // Reset loading state if user navigates back from Facebook OAuth via bfcache
+  useEffect(() => {
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        setIsRedirecting(false);
+      }
+    };
+
+    window.addEventListener("pageshow", handlePageShow);
+    return () => {
+      window.removeEventListener("pageshow", handlePageShow);
+    };
   }, []);
 
-  // Preload Facebook SDK quietly when env vars are present
+  // Read `?whatsapp=connected` / `?whatsapp_error=...` returned by the OAuth callback
   useEffect(() => {
-    if (!appId) return;
-    void loadAndInitFacebookSdk(appId).catch(() => {
-      // Handled explicitly when user clicks the button
-    });
-  }, [appId]);
+    if (hasHandledRedirectRef.current) {
+      return;
+    }
 
-  const submitToBackend = useCallback(
-    async (params: {
-      code: string;
-      phoneNumberId: string;
-      wabaId: string;
-      pin: string;
-    }) => {
-      if (hasSubmittedRef.current) {
+    const currentUrl = new URL(window.location.href);
+    const whatsappParam = currentUrl.searchParams.get("whatsapp")?.trim() ?? "";
+    const whatsappErrorParam =
+      currentUrl.searchParams.get("whatsapp_error")?.trim() ?? "";
+    const phoneNumberIdParam =
+      currentUrl.searchParams.get("phone_number_id")?.trim() ?? "";
+    const wabaIdParam =
+      currentUrl.searchParams.get("waba_id")?.trim() || null;
+
+    if (whatsappParam !== "connected" && !whatsappErrorParam) {
+      return;
+    }
+
+    const frameId = requestAnimationFrame(() => {
+      if (hasHandledRedirectRef.current) {
         return;
       }
-      hasSubmittedRef.current = true;
-      clearFallbackTimer();
-      setStep("submitting");
-      setErrorMessage(null);
+      hasHandledRedirectRef.current = true;
 
-      try {
-        const response = await fetch(
-          "/api/integrations/meta/embedded-signup",
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              code: params.code,
-              phone_number_id: params.phoneNumberId || undefined,
-              waba_id: params.wabaId || undefined,
-              pin: params.pin,
-            }),
-          }
-        );
+      currentUrl.searchParams.delete("whatsapp");
+      currentUrl.searchParams.delete("whatsapp_error");
+      currentUrl.searchParams.delete("phone_number_id");
+      currentUrl.searchParams.delete("waba_id");
 
-        const payload = (await response.json()) as {
-          ok?: boolean;
-          phone_number_id?: string;
-          waba_id?: string | null;
-          storeChannel?: StoreChannelPublicSummary;
-          inboxChannel?: Channel;
-          error?: string;
-        };
+      const remainingSearch = currentUrl.searchParams.toString();
+      const cleanRelativeUrl = `${currentUrl.pathname}${
+        remainingSearch ? `?${remainingSearch}` : ""
+      }${currentUrl.hash}`;
+      window.history.replaceState({}, "", cleanRelativeUrl);
 
-        if (!response.ok || !payload.ok || !payload.phone_number_id) {
-          setErrorMessage(payload.error || copy.genericError);
-          setStep("idle");
-          activeAttemptRef.current = false;
-          return;
-        }
-
-        const connectedPhone = payload.phone_number_id;
-        const connectedWaba = payload.waba_id ?? (params.wabaId || null);
-
+      if (whatsappErrorParam) {
+        setErrorMessage(whatsappErrorParam);
+        setConnectedResult(null);
+      } else if (whatsappParam === "connected") {
+        setErrorMessage(null);
         setConnectedResult({
-          phoneNumberId: connectedPhone,
-          wabaId: connectedWaba,
+          phoneNumberId: phoneNumberIdParam,
+          wabaId: wabaIdParam,
         });
-        setStep("idle");
-        activeAttemptRef.current = false;
-
         onSuccess?.({
-          phoneNumberId: connectedPhone,
-          wabaId: connectedWaba,
-          storeChannel: payload.storeChannel,
-          inboxChannel: payload.inboxChannel,
+          phoneNumberId: phoneNumberIdParam,
+          wabaId: wabaIdParam,
         });
-      } catch {
-        setErrorMessage(copy.genericError);
-        setStep("idle");
-        activeAttemptRef.current = false;
-      }
-    },
-    [clearFallbackTimer, copy.genericError, onSuccess]
-  );
-
-  const coordinateEventsAndSubmit = useCallback(
-    (allowWithoutSessionInfo = false) => {
-      if (hasSubmittedRef.current) {
-        return;
       }
 
-      const code = authCodeRef.current;
-      const session = sessionInfoRef.current;
-
-      if (!code) {
-        return;
-      }
-
-      if (!session.received && !allowWithoutSessionInfo) {
-        return;
-      }
-
-      void submitToBackend({
-        code,
-        phoneNumberId: session.phoneNumberId,
-        wabaId: session.wabaId,
-        pin: attemptPinRef.current,
+      containerRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "center",
       });
-    },
-    [submitToBackend]
-  );
+    });
 
-  useEffect(() => {
-    const handleMessage = (event: MessageEvent) => {
-      if (!isTrustedMetaOrigin(event.origin)) {
-        return;
-      }
-
-      const parsed = parseEmbeddedSignupMessage(event.data);
-      if (!parsed || parsed.type !== "WA_EMBEDDED_SIGNUP") {
-        return;
-      }
-
-      if (parsed.event === "FINISH" || parsed.event === "FINISH_ONLY_WABA") {
-        const phoneNumberId =
-          typeof parsed.data?.phone_number_id === "string"
-            ? parsed.data.phone_number_id.trim()
-            : "";
-        const wabaId =
-          typeof parsed.data?.waba_id === "string"
-            ? parsed.data.waba_id.trim()
-            : "";
-
-        sessionInfoRef.current = {
-          received: true,
-          phoneNumberId,
-          wabaId,
-        };
-
-        coordinateEventsAndSubmit(false);
-        return;
-      }
-
-      if (parsed.event === "ERROR" && activeAttemptRef.current) {
-        const metaErr = parsed.data?.error_message?.trim();
-        if (metaErr) {
-          setErrorMessage(metaErr);
-        }
-        setStep("idle");
-        activeAttemptRef.current = false;
-        clearFallbackTimer();
-        return;
-      }
-
-      if (parsed.event === "CANCEL" && activeAttemptRef.current) {
-        if (!authCodeRef.current && !hasSubmittedRef.current) {
-          setErrorMessage(copy.cancelledError);
-          setStep("idle");
-          activeAttemptRef.current = false;
-          clearFallbackTimer();
-        }
-      }
-    };
-
-    window.addEventListener("message", handleMessage);
     return () => {
-      window.removeEventListener("message", handleMessage);
-      clearFallbackTimer();
+      cancelAnimationFrame(frameId);
     };
-  }, [clearFallbackTimer, coordinateEventsAndSubmit, copy.cancelledError]);
+  }, [onSuccess]);
 
-  const handleStartEmbeddedSignup = async () => {
-    if (step !== "idle") {
+  const handleStartEmbeddedSignup = () => {
+    if (isRedirecting) {
       return;
     }
 
     setErrorMessage(null);
     setConnectedResult(null);
 
-    if (!/^\d{6}$/.test(twoStepPin)) {
+    const trimmedPin = twoStepPin.trim();
+    if (trimmedPin.length > 0 && !/^\d{6}$/.test(trimmedPin)) {
       setErrorMessage(copy.pinValidationError);
       return;
     }
@@ -428,75 +143,40 @@ export function WhatsAppEmbeddedSignupButton({
     }
 
     if (missingVars.length > 0) {
-      setErrorMessage(`${copy.missingEnvErrorPrefix} ${missingVars.join(", ")}.`);
+      setErrorMessage(
+        `${copy.missingEnvErrorPrefix} ${missingVars.join(", ")}.`
+      );
       return;
     }
 
-    setStep("popup");
+    const extras = JSON.stringify({
+      setup: {},
+      featureType: "",
+      sessionInfoVersion: "3",
+    });
 
-    let fb: FacebookSdk;
-    try {
-      fb = await loadAndInitFacebookSdk(appId);
-    } catch {
-      setErrorMessage(copy.sdkLoadError);
-      setStep("idle");
-      return;
+    const queryParts = [
+      `client_id=${appId}`,
+      `config_id=${configId}`,
+      `response_type=code`,
+      `override_default_response_type=true`,
+      `redirect_uri=${encodeURIComponent(REDIRECT_URI)}`,
+      `extras=${encodeURIComponent(extras)}`,
+    ];
+
+    if (/^\d{6}$/.test(trimmedPin)) {
+      queryParts.push(`state=${encodeURIComponent(`pin:${trimmedPin}`)}`);
     }
 
-    // Reset attempt state right before opening Meta's Embedded Signup dialog
-    sessionInfoRef.current = {
-      received: false,
-      phoneNumberId: "",
-      wabaId: "",
-    };
-    authCodeRef.current = "";
-    attemptPinRef.current = twoStepPin;
-    hasSubmittedRef.current = false;
-    activeAttemptRef.current = true;
-    clearFallbackTimer();
-
-    // Must pass a regular non-async function to `FB.login`
-    fb.login(
-      (response: FacebookLoginResponse) => {
-        const code = response?.authResponse?.code?.trim() ?? "";
-        if (!code) {
-          if (!hasSubmittedRef.current) {
-            setErrorMessage((prev) => prev || copy.cancelledError);
-            setStep("idle");
-            activeAttemptRef.current = false;
-            clearFallbackTimer();
-          }
-          return;
-        }
-
-        authCodeRef.current = code;
-
-        if (sessionInfoRef.current.received) {
-          coordinateEventsAndSubmit(false);
-          return;
-        }
-
-        // Wait briefly in case `WA_EMBEDDED_SIGNUP` postMessage arrives right after `FB.login`
-        clearFallbackTimer();
-        fallbackTimerRef.current = setTimeout(() => {
-          coordinateEventsAndSubmit(true);
-        }, POST_MESSAGE_FALLBACK_MS);
-      },
-      {
-        config_id: configId,
-        response_type: "code",
-        override_default_response_type: true,
-        extras: {
-          setup: {},
-        },
-      }
-    );
+    setIsRedirecting(true);
+    window.location.href = `https://www.facebook.com/v25.0/dialog/oauth?${queryParts.join("&")}`;
   };
 
-  const isBusy = step !== "idle";
-
   return (
-    <div className="mt-4 rounded-xl border border-emerald-300/90 bg-gradient-to-br from-emerald-50/90 via-white to-emerald-50/40 p-4 shadow-2xs">
+    <div
+      ref={containerRef}
+      className="mt-4 rounded-xl border border-emerald-300/90 bg-gradient-to-br from-emerald-50/90 via-white to-emerald-50/40 p-4 shadow-2xs"
+    >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="max-w-2xl">
           <div className="flex flex-wrap items-center gap-2">
@@ -517,13 +197,14 @@ export function WhatsAppEmbeddedSignupButton({
               inputMode="numeric"
               autoComplete="off"
               maxLength={6}
+              disabled={isRedirecting}
               value={twoStepPin}
               onChange={(event) =>
                 setTwoStepPin(event.target.value.replace(/\D/g, "").slice(0, 6))
               }
               placeholder={copy.pinPlaceholder}
               aria-label={copy.pinLabel}
-              className="mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm tracking-[0.35em] text-slate-900 shadow-xs outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200"
+              className="mt-1.5 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm tracking-[0.35em] text-slate-900 shadow-xs outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200 disabled:bg-slate-50"
             />
             <span className="mt-1 block font-normal leading-relaxed text-slate-500">
               {copy.pinHelper}
@@ -533,28 +214,26 @@ export function WhatsAppEmbeddedSignupButton({
 
         <button
           type="button"
-          disabled={isBusy}
-          onClick={() => void handleStartEmbeddedSignup()}
+          disabled={isRedirecting}
+          onClick={handleStartEmbeddedSignup}
           className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
         >
-          {isBusy ? (
+          {isRedirecting ? (
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
           ) : (
             <MessageCircle className="h-4 w-4" aria-hidden="true" />
           )}
           <span>
-            {step === "popup"
+            {isRedirecting
               ? copy.loadingPopup
-              : step === "submitting"
-                ? copy.completingSetup
-                : isAlreadyConnected
-                  ? copy.reconnectBtn
-                  : copy.connectBtn}
+              : isAlreadyConnected
+                ? copy.reconnectBtn
+                : copy.connectBtn}
           </span>
         </button>
       </div>
 
-      {isBusy && (
+      {isRedirecting && (
         <div
           role="status"
           className="mt-3 flex items-center gap-2 rounded-xl border border-emerald-200 bg-white px-3.5 py-2.5 text-xs font-medium text-emerald-900"
@@ -563,9 +242,7 @@ export function WhatsAppEmbeddedSignupButton({
             className="h-4 w-4 shrink-0 animate-spin text-emerald-600"
             aria-hidden="true"
           />
-          <span>
-            {step === "popup" ? copy.loadingPopup : copy.completingSetup}
-          </span>
+          <span>{copy.loadingPopup}</span>
         </div>
       )}
 
@@ -595,22 +272,26 @@ export function WhatsAppEmbeddedSignupButton({
             <span className="font-semibold">{copy.successTitle}</span>
           </span>
 
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span>
-              <strong>{copy.connectedPhoneLabel}:</strong>{" "}
-              <code className="rounded bg-white px-1.5 py-0.5 font-mono font-semibold text-emerald-900 ring-1 ring-emerald-200">
-                {connectedResult.phoneNumberId}
-              </code>
-            </span>
-            {connectedResult.wabaId && (
-              <span>
-                <strong>{copy.connectedWabaLabel}:</strong>{" "}
-                <code className="rounded bg-white px-1.5 py-0.5 font-mono font-semibold text-emerald-900 ring-1 ring-emerald-200">
-                  {connectedResult.wabaId}
-                </code>
-              </span>
-            )}
-          </div>
+          {(connectedResult.phoneNumberId || connectedResult.wabaId) && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              {connectedResult.phoneNumberId && (
+                <span>
+                  <strong>{copy.connectedPhoneLabel}:</strong>{" "}
+                  <code className="rounded bg-white px-1.5 py-0.5 font-mono font-semibold text-emerald-900 ring-1 ring-emerald-200">
+                    {connectedResult.phoneNumberId}
+                  </code>
+                </span>
+              )}
+              {connectedResult.wabaId && (
+                <span>
+                  <strong>{copy.connectedWabaLabel}:</strong>{" "}
+                  <code className="rounded bg-white px-1.5 py-0.5 font-mono font-semibold text-emerald-900 ring-1 ring-emerald-200">
+                    {connectedResult.wabaId}
+                  </code>
+                </span>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>

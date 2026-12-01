@@ -847,17 +847,17 @@ export const translations = {
           embeddedSignup: {
             title: "Conexión rápida con Meta (Embedded Signup)",
             subtitle:
-              "Autorizá WhatsApp Business en la ventana oficial de Meta. StoreOne vincula el número, habilita los webhooks y lo registra en Cloud API.",
-            pinLabel: "PIN de verificación en dos pasos de WhatsApp",
+              "Autorizá WhatsApp Business mediante OAuth oficial de Meta. StoreOne vincula el número, suscribe los webhooks y guarda las credenciales.",
+            pinLabel: "PIN de verificación en dos pasos de WhatsApp (opcional)",
             pinPlaceholder: "6 dígitos",
             pinHelper:
-              "Elegí un PIN de 6 dígitos para registrar el número y guardalo: Meta lo usará como verificación en dos pasos.",
+              "Si necesitás registrar un número nuevo en Cloud API, ingresá un PIN de 6 dígitos.",
             pinValidationError:
-              "Ingresá un PIN numérico de exactamente 6 dígitos.",
+              "Ingresá un PIN numérico de exactamente 6 dígitos (o dejalo vacío).",
             recommendedBadge: "Recomendado · 1 clic",
             connectBtn: "Conectar WhatsApp con Meta (1 clic)",
             reconnectBtn: "Reconectar WhatsApp con Meta (1 clic)",
-            loadingPopup: "Esperando autorización en la ventana de Meta...",
+            loadingPopup: "Redirigiendo a Meta para autorizar WhatsApp...",
             completingSetup:
               "Autorizando, suscribiendo webhooks y registrando el número en Meta...",
             successTitle: "¡WhatsApp Business conectado correctamente!",
@@ -1947,17 +1947,17 @@ export const translations = {
           embeddedSignup: {
             title: "1-Click Meta Connection (Embedded Signup)",
             subtitle:
-              "Authorize WhatsApp Business in Meta's official dialog. StoreOne links the number, enables webhooks, and registers it for Cloud API.",
-            pinLabel: "WhatsApp two-step verification PIN",
+              "Authorize WhatsApp Business via Meta's official OAuth flow. StoreOne links the number, subscribes webhooks, and saves credentials.",
+            pinLabel: "WhatsApp two-step verification PIN (optional)",
             pinPlaceholder: "6 digits",
             pinHelper:
-              "Choose a 6-digit PIN to register the number and keep it somewhere safe: Meta uses it for two-step verification.",
+              "If registering a new number on Cloud API, enter a 6-digit PIN.",
             pinValidationError:
-              "Enter a numeric PIN that is exactly 6 digits.",
+              "Enter a numeric PIN that is exactly 6 digits (or leave it blank).",
             recommendedBadge: "Recommended · 1-click",
             connectBtn: "Connect WhatsApp with Meta (1-click)",
             reconnectBtn: "Reconnect WhatsApp with Meta (1-click)",
-            loadingPopup: "Waiting for authorization in Meta's popup...",
+            loadingPopup: "Redirecting to Meta to authorize WhatsApp...",
             completingSetup:
               "Authorizing, subscribing webhooks, and registering the number with Meta...",
             successTitle: "WhatsApp Business connected successfully!",
