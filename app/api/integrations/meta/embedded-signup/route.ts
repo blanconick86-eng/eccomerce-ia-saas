@@ -195,6 +195,14 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const rawCode =
+    body &&
+    typeof body === "object" &&
+    "code" in body &&
+    typeof (body as { code?: unknown }).code === "string"
+      ? (body as { code: string }).code
+      : "";
+
   const parsed = embeddedSignupSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
@@ -212,61 +220,90 @@ export async function POST(request: NextRequest) {
   let wabaId = parsed.data.waba_id;
 
   // Step 1: Exchange OAuth authorization `code` for a business integration `access_token`
+  // Strictly send ONLY client_id, client_secret, and code (never include redirect_uri).
+  const tokenParamsRecord = {
+    client_id: process.env.NEXT_PUBLIC_META_APP_ID?.trim() ?? "",
+    client_secret: process.env.META_APP_SECRET?.trim() ?? "",
+    code,
+  };
+  const params = new URLSearchParams(tokenParamsRecord);
+  const sentKeys = Object.keys(tokenParamsRecord);
+  const codeHadSpaces = /\s/.test(rawCode) || /\s/.test(code);
+  const codeWasEmpty = rawCode.trim().length === 0 || code.length === 0;
+  const tokenDiagnosticInfo = `[sent_keys=${JSON.stringify(sentKeys)}, code_has_spaces=${codeHadSpaces}, code_is_empty=${codeWasEmpty}]`;
+  const tokenUrl = `https://graph.facebook.com/v25.0/oauth/access_token?${params.toString()}`;
+
   let accessToken = "";
   try {
-    const tokenRes = await fetch(
-      "https://graph.facebook.com/v25.0/oauth/access_token",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          client_id: appId,
-          client_secret: appSecret,
-          code,
-        }),
-        cache: "no-store",
-        signal: AbortSignal.timeout(GRAPH_TIMEOUT_MS),
-      }
-    );
+    const tokenRes = await fetch(tokenUrl, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(GRAPH_TIMEOUT_MS),
+    });
 
     const rawTokenBody = await tokenRes.text().catch(() => "");
-    if (!tokenRes.ok) {
-      let parsedErrorJson: unknown = rawTokenBody;
-      try {
-        parsedErrorJson = JSON.parse(rawTokenBody);
-      } catch {
-        // Keep raw body text when response is not valid JSON
+    let tokenJson: { access_token?: string } | null = null;
+    let metaResponse: unknown = rawTokenBody;
+    try {
+      const parsedResponse: unknown = JSON.parse(rawTokenBody);
+      metaResponse = parsedResponse;
+      if (parsedResponse && typeof parsedResponse === "object") {
+        tokenJson = parsedResponse as { access_token?: string };
       }
+    } catch {
+      // Preserve the raw response for diagnostics if Meta did not return JSON.
+    }
 
+    if (!tokenRes.ok) {
       const detail = parseMetaGraphError(rawTokenBody, tokenRes.status);
       console.error(
         "[Meta Embedded Signup] Code exchange failed:",
         JSON.stringify({
           status: tokenRes.status,
-          error: parsedErrorJson,
+          sentKeys,
+          codeHadSpaces,
+          codeWasEmpty,
+          error: metaResponse,
         })
       );
       return NextResponse.json(
         {
-          error: `Meta OAuth token exchange failed: ${detail}`,
+          error: `Meta OAuth token exchange failed: ${detail} ${tokenDiagnosticInfo}`,
           step: "oauth_access_token",
+          sent_keys: sentKeys,
+          code_has_spaces: codeHadSpaces,
+          code_is_empty: codeWasEmpty,
+          meta_response: metaResponse,
         },
-        { status: tokenRes.status >= 400 && tokenRes.status < 500 ? 400 : 500 }
+        {
+          status: tokenRes.status >= 400 && tokenRes.status < 500 ? 400 : 500,
+        }
       );
     }
 
-    const tokenJson = JSON.parse(rawTokenBody) as { access_token?: string };
-    accessToken = tokenJson.access_token?.trim() ?? "";
-
+    accessToken = tokenJson?.access_token?.trim() ?? "";
     if (!accessToken) {
+      const detail = parseMetaGraphError(rawTokenBody, tokenRes.status);
+      console.error(
+        "[Meta Embedded Signup] Code exchange response did not contain access_token:",
+        JSON.stringify({
+          sentKeys,
+          codeHadSpaces,
+          codeWasEmpty,
+          response: metaResponse,
+        })
+      );
       return NextResponse.json(
         {
-          error: "Meta OAuth response did not contain an access_token.",
+          error: `Meta OAuth response did not contain an access_token (${detail}) ${tokenDiagnosticInfo}`,
           step: "oauth_access_token",
+          sent_keys: sentKeys,
+          code_has_spaces: codeHadSpaces,
+          code_is_empty: codeWasEmpty,
+          meta_response: metaResponse,
         },
-        { status: 500 }
+        { status: 502 }
       );
     }
   } catch (err) {
@@ -275,8 +312,11 @@ export async function POST(request: NextRequest) {
     console.error("[Meta Embedded Signup] Code exchange exception:", err);
     return NextResponse.json(
       {
-        error: `Failed to exchange Meta authorization code: ${message}`,
+        error: `Failed to exchange Meta authorization code: ${message} ${tokenDiagnosticInfo}`,
         step: "oauth_access_token",
+        sent_keys: sentKeys,
+        code_has_spaces: codeHadSpaces,
+        code_is_empty: codeWasEmpty,
       },
       { status: 500 }
     );
