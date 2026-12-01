@@ -195,14 +195,6 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const rawCode =
-    body &&
-    typeof body === "object" &&
-    "code" in body &&
-    typeof (body as { code?: unknown }).code === "string"
-      ? (body as { code: string }).code
-      : "";
-
   const parsed = embeddedSignupSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
@@ -219,106 +211,137 @@ export async function POST(request: NextRequest) {
   let phoneNumberId = parsed.data.phone_number_id;
   let wabaId = parsed.data.waba_id;
 
-  // Step 1: Exchange OAuth authorization `code` for a business integration `access_token`
-  // Strictly send ONLY client_id, client_secret, and code (never include redirect_uri).
-  const tokenParamsRecord = {
-    client_id: process.env.NEXT_PUBLIC_META_APP_ID?.trim() ?? "",
-    client_secret: process.env.META_APP_SECRET?.trim() ?? "",
-    code,
-  };
-  const params = new URLSearchParams(tokenParamsRecord);
-  const sentKeys = Object.keys(tokenParamsRecord);
-  const codeHadSpaces = /\s/.test(rawCode) || /\s/.test(code);
-  const codeWasEmpty = rawCode.trim().length === 0 || code.length === 0;
-  const tokenDiagnosticInfo = `[sent_keys=${JSON.stringify(sentKeys)}, code_has_spaces=${codeHadSpaces}, code_is_empty=${codeWasEmpty}]`;
-  const tokenUrl = `https://graph.facebook.com/v25.0/oauth/access_token?${params.toString()}`;
+  // Step 1: Exchange OAuth authorization `code` for a business integration `access_token`.
+  // Try known `redirect_uri` variants in order when Meta responds with 100 / 36008.
+  const redirectUriVariants = [
+    "https://www.storeoneapp.online/dashboard/channels",
+    "",
+    "https://storeoneapp.online/dashboard/channels",
+    "https://www.storeoneapp.online/dashboard/channels/",
+  ] as const;
 
+  const triedRedirectUris: string[] = [];
   let accessToken = "";
-  try {
-    const tokenRes = await fetch(tokenUrl, {
-      method: "GET",
-      headers: { Accept: "application/json" },
-      cache: "no-store",
-      signal: AbortSignal.timeout(GRAPH_TIMEOUT_MS),
+  let lastMetaDetail = "Unknown Meta OAuth error";
+  let lastStatus = 500;
+  let lastMetaResponse: unknown = null;
+
+  for (const redirectUri of redirectUriVariants) {
+    triedRedirectUris.push(redirectUri);
+
+    const params = new URLSearchParams({
+      client_id: appId,
+      client_secret: appSecret,
+      code,
+      redirect_uri: redirectUri,
     });
+    const tokenUrl = `https://graph.facebook.com/v25.0/oauth/access_token?${params.toString()}`;
 
-    const rawTokenBody = await tokenRes.text().catch(() => "");
-    let tokenJson: { access_token?: string } | null = null;
-    let metaResponse: unknown = rawTokenBody;
     try {
-      const parsedResponse: unknown = JSON.parse(rawTokenBody);
-      metaResponse = parsedResponse;
-      if (parsedResponse && typeof parsedResponse === "object") {
-        tokenJson = parsedResponse as { access_token?: string };
-      }
-    } catch {
-      // Preserve the raw response for diagnostics if Meta did not return JSON.
-    }
+      const tokenRes = await fetch(tokenUrl, {
+        method: "GET",
+        headers: { Accept: "application/json" },
+        cache: "no-store",
+        signal: AbortSignal.timeout(GRAPH_TIMEOUT_MS),
+      });
 
-    if (!tokenRes.ok) {
-      const detail = parseMetaGraphError(rawTokenBody, tokenRes.status);
-      console.error(
-        "[Meta Embedded Signup] Code exchange failed:",
+      const rawTokenBody = await tokenRes.text().catch(() => "");
+      let tokenJson: (GraphErrorPayload & { access_token?: string }) | null =
+        null;
+      let metaResponse: unknown = rawTokenBody;
+      try {
+        const parsedResponse: unknown = JSON.parse(rawTokenBody);
+        metaResponse = parsedResponse;
+        if (parsedResponse && typeof parsedResponse === "object") {
+          tokenJson = parsedResponse as GraphErrorPayload & {
+            access_token?: string;
+          };
+        }
+      } catch {
+        // Preserve raw text if Meta did not return JSON.
+      }
+
+      if (tokenRes.ok) {
+        const candidateToken = tokenJson?.access_token?.trim() ?? "";
+        if (candidateToken) {
+          accessToken = candidateToken;
+          break;
+        }
+
+        lastMetaDetail = `Meta OAuth response did not contain an access_token (${parseMetaGraphError(
+          rawTokenBody,
+          tokenRes.status
+        )})`;
+        lastStatus = 502;
+        lastMetaResponse = metaResponse;
+
+        const errCode = tokenJson?.error?.code;
+        const errSubcode = tokenJson?.error?.error_subcode;
+        if (errSubcode !== 36008 && errCode !== 100) {
+          break;
+        }
+        continue;
+      }
+
+      lastMetaDetail = parseMetaGraphError(rawTokenBody, tokenRes.status);
+      lastStatus =
+        tokenRes.status >= 400 && tokenRes.status < 500 ? 400 : 500;
+      lastMetaResponse = metaResponse;
+
+      const errorCode = tokenJson?.error?.code;
+      const errorSubcode = tokenJson?.error?.error_subcode;
+      const canRetryNextRedirectUri =
+        errorSubcode === 36008 || errorCode === 100;
+
+      console.warn(
+        "[Meta Embedded Signup] Code exchange attempt failed:",
         JSON.stringify({
+          redirectUri,
           status: tokenRes.status,
-          sentKeys,
-          codeHadSpaces,
-          codeWasEmpty,
+          canRetryNextRedirectUri,
           error: metaResponse,
         })
       );
-      return NextResponse.json(
-        {
-          error: `Meta OAuth token exchange failed: ${detail} ${tokenDiagnosticInfo}`,
-          step: "oauth_access_token",
-          sent_keys: sentKeys,
-          code_has_spaces: codeHadSpaces,
-          code_is_empty: codeWasEmpty,
-          meta_response: metaResponse,
-        },
-        {
-          status: tokenRes.status >= 400 && tokenRes.status < 500 ? 400 : 500,
-        }
-      );
-    }
 
-    accessToken = tokenJson?.access_token?.trim() ?? "";
-    if (!accessToken) {
-      const detail = parseMetaGraphError(rawTokenBody, tokenRes.status);
-      console.error(
-        "[Meta Embedded Signup] Code exchange response did not contain access_token:",
-        JSON.stringify({
-          sentKeys,
-          codeHadSpaces,
-          codeWasEmpty,
-          response: metaResponse,
-        })
-      );
+      if (!canRetryNextRedirectUri) {
+        break;
+      }
+    } catch (err) {
+      const message =
+        err instanceof Error ? err.message : "Network error calling Meta OAuth";
+      console.error("[Meta Embedded Signup] Code exchange exception:", err);
       return NextResponse.json(
         {
-          error: `Meta OAuth response did not contain an access_token (${detail}) ${tokenDiagnosticInfo}`,
+          error: `Failed to exchange Meta authorization code (tried redirect_uri=${JSON.stringify(
+            triedRedirectUris
+          )}): ${message}`,
           step: "oauth_access_token",
-          sent_keys: sentKeys,
-          code_has_spaces: codeHadSpaces,
-          code_is_empty: codeWasEmpty,
-          meta_response: metaResponse,
+          tried_redirect_uris: triedRedirectUris,
         },
-        { status: 502 }
+        { status: 500 }
       );
     }
-  } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Network error calling Meta OAuth";
-    console.error("[Meta Embedded Signup] Code exchange exception:", err);
+  }
+
+  if (!accessToken) {
+    console.error(
+      "[Meta Embedded Signup] All redirect_uri variants failed:",
+      JSON.stringify({
+        triedRedirectUris,
+        lastStatus,
+        lastMetaResponse,
+      })
+    );
     return NextResponse.json(
       {
-        error: `Failed to exchange Meta authorization code: ${message} ${tokenDiagnosticInfo}`,
+        error: `Meta OAuth token exchange failed (tried redirect_uri=${JSON.stringify(
+          triedRedirectUris
+        )}): ${lastMetaDetail}`,
         step: "oauth_access_token",
-        sent_keys: sentKeys,
-        code_has_spaces: codeHadSpaces,
-        code_is_empty: codeWasEmpty,
+        tried_redirect_uris: triedRedirectUris,
+        meta_response: lastMetaResponse,
       },
-      { status: 500 }
+      { status: lastStatus }
     );
   }
 
