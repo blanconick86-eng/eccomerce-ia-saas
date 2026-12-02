@@ -34,6 +34,12 @@ type FacebookSdk = {
   ) => void;
 };
 
+type WhatsAppSignupMessage = {
+  type?: unknown;
+  event?: unknown;
+  data?: Record<string, unknown>;
+};
+
 declare global {
   interface Window {
     FB?: FacebookSdk;
@@ -347,16 +353,12 @@ export function WhatsAppEmbeddedSignupButton({
         return;
       }
 
-      let signupEvent: {
-        type?: unknown;
-        event?: unknown;
-        data?: Record<string, unknown>;
-      } | null = null;
+      let signupEvent: WhatsAppSignupMessage | null = null;
       try {
         const parsed =
           typeof event.data === "string" ? JSON.parse(event.data) : event.data;
         if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-          signupEvent = parsed as typeof signupEvent;
+          signupEvent = parsed as WhatsAppSignupMessage;
         }
       } catch {
         return;
