@@ -847,24 +847,28 @@ export const translations = {
           embeddedSignup: {
             title: "Conexión rápida con Meta (Embedded Signup)",
             subtitle:
-              "Autorizá WhatsApp Business mediante OAuth oficial de Meta. StoreOne vincula el número, suscribe los webhooks y guarda las credenciales.",
-            pinLabel: "PIN de verificación en dos pasos de WhatsApp (opcional)",
+              "Autorizá WhatsApp Business en la ventana integrada oficial de Meta. StoreOne vincula el número, suscribe los webhooks y guarda las credenciales.",
+            pinLabel: "PIN de verificación en dos pasos de WhatsApp",
             pinPlaceholder: "6 dígitos",
             pinHelper:
-              "Si necesitás registrar un número nuevo en Cloud API, ingresá un PIN de 6 dígitos.",
+              "Meta necesita un PIN de 6 dígitos para registrar el número en Cloud API. Si reconectás el mismo número ya vinculado, podés dejarlo vacío.",
             pinValidationError:
-              "Ingresá un PIN numérico de exactamente 6 dígitos (o dejalo vacío).",
+              "Ingresá un PIN numérico de exactamente 6 dígitos.",
+            pinRequiredError:
+              "Ingresá un PIN numérico de 6 dígitos para registrar el número en Cloud API.",
             recommendedBadge: "Recomendado · 1 clic",
             connectBtn: "Conectar WhatsApp con Meta (1 clic)",
             reconnectBtn: "Reconectar WhatsApp con Meta (1 clic)",
-            loadingPopup: "Redirigiendo a Meta para autorizar WhatsApp...",
+            loadingPopup: "Abriendo Meta para autorizar WhatsApp...",
             completingSetup:
-              "Autorizando, suscribiendo webhooks y registrando el número en Meta...",
+              "Finalizando la autorización y guardando la conexión de WhatsApp...",
             successTitle: "¡WhatsApp Business conectado correctamente!",
             connectedPhoneLabel: "Phone Number ID conectado",
             connectedWabaLabel: "WABA ID",
             cancelledError:
               "Se canceló el inicio de sesión en Meta antes de finalizar la conexión.",
+            authorizationCodeMissing:
+              "Meta terminó el registro, pero no devolvió el código de autorización. Volvé a abrir el flujo y presioná Finalizar.",
             sdkLoadError:
               "No se pudo cargar el SDK oficial de Meta (connect.facebook.net). Verificá tu conexión o bloqueadores de anuncios.",
             missingEnvErrorPrefix:
@@ -1947,24 +1951,28 @@ export const translations = {
           embeddedSignup: {
             title: "1-Click Meta Connection (Embedded Signup)",
             subtitle:
-              "Authorize WhatsApp Business via Meta's official OAuth flow. StoreOne links the number, subscribes webhooks, and saves credentials.",
-            pinLabel: "WhatsApp two-step verification PIN (optional)",
+              "Authorize WhatsApp Business in Meta's official embedded window. StoreOne links the number, subscribes webhooks, and saves credentials.",
+            pinLabel: "WhatsApp two-step verification PIN",
             pinPlaceholder: "6 digits",
             pinHelper:
-              "If registering a new number on Cloud API, enter a 6-digit PIN.",
+              "Meta needs a 6-digit PIN to register this number with Cloud API. Leave it blank when reconnecting the same number already linked.",
             pinValidationError:
-              "Enter a numeric PIN that is exactly 6 digits (or leave it blank).",
+              "Enter a numeric PIN that is exactly 6 digits.",
+            pinRequiredError:
+              "Enter a 6-digit PIN to register the number with Cloud API.",
             recommendedBadge: "Recommended · 1-click",
             connectBtn: "Connect WhatsApp with Meta (1-click)",
             reconnectBtn: "Reconnect WhatsApp with Meta (1-click)",
-            loadingPopup: "Redirecting to Meta to authorize WhatsApp...",
+            loadingPopup: "Opening Meta to authorize WhatsApp...",
             completingSetup:
-              "Authorizing, subscribing webhooks, and registering the number with Meta...",
+              "Finishing authorization and saving the WhatsApp connection...",
             successTitle: "WhatsApp Business connected successfully!",
             connectedPhoneLabel: "Connected Phone Number ID",
             connectedWabaLabel: "WABA ID",
             cancelledError:
               "Meta authorization was cancelled before completing setup.",
+            authorizationCodeMissing:
+              "Meta finished signup but did not return the authorization code. Reopen the flow and click Finish.",
             sdkLoadError:
               "Could not load Meta's official SDK (connect.facebook.net). Check your connection or ad blockers.",
             missingEnvErrorPrefix:

@@ -34,9 +34,21 @@ const embeddedSignupSchema = z.object({
     .max(160)
     .nullish()
     .transform((v) => v || ""),
+  messaging_account_id: z
+    .string()
+    .trim()
+    .max(160)
+    .nullish()
+    .transform((v) => v || ""),
   pin: z
     .string()
-    .regex(/^\d{6}$/, "WhatsApp two-step verification PIN must be 6 digits"),
+    .trim()
+    .refine(
+      (value) => value.length === 0 || /^\d{6}$/.test(value),
+      "WhatsApp two-step verification PIN must be 6 digits"
+    )
+    .nullish()
+    .transform((v) => v || ""),
 });
 
 type GraphErrorPayload = {
@@ -209,136 +221,83 @@ export async function POST(request: NextRequest) {
 
   const { code, pin } = parsed.data;
   let phoneNumberId = parsed.data.phone_number_id;
-  let wabaId = parsed.data.waba_id;
+  let wabaId = parsed.data.messaging_account_id || parsed.data.waba_id;
 
-  // Step 1: Exchange OAuth authorization `code` for a business integration `access_token`.
-  // Try known `redirect_uri` variants in order when Meta responds with 100 / 36008.
-  const redirectUriVariants = [
-    "https://www.storeoneapp.online/dashboard/channels",
-    "",
-    "https://storeoneapp.online/dashboard/channels",
-    "https://www.storeoneapp.online/dashboard/channels/",
-  ] as const;
-
-  const triedRedirectUris: string[] = [];
+  // Embedded Signup returns a short-lived code through FB.login. Exchange it
+  // immediately server-to-server; this code flow does not use redirect_uri.
   let accessToken = "";
   let lastMetaDetail = "Unknown Meta OAuth error";
   let lastStatus = 500;
   let lastMetaResponse: unknown = null;
+  const tokenParams = new URLSearchParams({
+    client_id: appId,
+    client_secret: appSecret,
+    code,
+  });
+  const tokenUrl = `${GRAPH_BASE_URL}/oauth/access_token?${tokenParams.toString()}`;
 
-  for (const redirectUri of redirectUriVariants) {
-    triedRedirectUris.push(redirectUri);
-
-    const params = new URLSearchParams({
-      client_id: appId,
-      client_secret: appSecret,
-      code,
-      redirect_uri: redirectUri,
+  try {
+    const tokenRes = await fetch(tokenUrl, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+      signal: AbortSignal.timeout(GRAPH_TIMEOUT_MS),
     });
-    const tokenUrl = `https://graph.facebook.com/v25.0/oauth/access_token?${params.toString()}`;
 
+    const rawTokenBody = await tokenRes.text().catch(() => "");
+    let tokenJson: (GraphErrorPayload & { access_token?: string }) | null =
+      null;
     try {
-      const tokenRes = await fetch(tokenUrl, {
-        method: "GET",
-        headers: { Accept: "application/json" },
-        cache: "no-store",
-        signal: AbortSignal.timeout(GRAPH_TIMEOUT_MS),
-      });
-
-      const rawTokenBody = await tokenRes.text().catch(() => "");
-      let tokenJson: (GraphErrorPayload & { access_token?: string }) | null =
-        null;
-      let metaResponse: unknown = rawTokenBody;
-      try {
-        const parsedResponse: unknown = JSON.parse(rawTokenBody);
-        metaResponse = parsedResponse;
-        if (parsedResponse && typeof parsedResponse === "object") {
-          tokenJson = parsedResponse as GraphErrorPayload & {
-            access_token?: string;
-          };
-        }
-      } catch {
-        // Preserve raw text if Meta did not return JSON.
+      const parsedResponse: unknown = JSON.parse(rawTokenBody);
+      if (parsedResponse && typeof parsedResponse === "object") {
+        tokenJson = parsedResponse as GraphErrorPayload & {
+          access_token?: string;
+        };
       }
+    } catch {
+      // Preserve the raw response for a useful error message.
+    }
 
-      if (tokenRes.ok) {
-        const candidateToken = tokenJson?.access_token?.trim() ?? "";
-        if (candidateToken) {
-          accessToken = candidateToken;
-          break;
-        }
-
+    if (tokenRes.ok) {
+      accessToken = tokenJson?.access_token?.trim() ?? "";
+      if (!accessToken) {
         lastMetaDetail = `Meta OAuth response did not contain an access_token (${parseMetaGraphError(
           rawTokenBody,
           tokenRes.status
         )})`;
         lastStatus = 502;
-        lastMetaResponse = metaResponse;
-
-        const errCode = tokenJson?.error?.code;
-        const errSubcode = tokenJson?.error?.error_subcode;
-        if (errSubcode !== 36008 && errCode !== 100) {
-          break;
-        }
-        continue;
+        lastMetaResponse = rawTokenBody;
       }
-
+    } else {
       lastMetaDetail = parseMetaGraphError(rawTokenBody, tokenRes.status);
-      lastStatus =
-        tokenRes.status >= 400 && tokenRes.status < 500 ? 400 : 500;
-      lastMetaResponse = metaResponse;
-
-      const errorCode = tokenJson?.error?.code;
-      const errorSubcode = tokenJson?.error?.error_subcode;
-      const canRetryNextRedirectUri =
-        errorSubcode === 36008 || errorCode === 100;
-
-      console.warn(
-        "[Meta Embedded Signup] Code exchange attempt failed:",
-        JSON.stringify({
-          redirectUri,
-          status: tokenRes.status,
-          canRetryNextRedirectUri,
-          error: metaResponse,
-        })
-      );
-
-      if (!canRetryNextRedirectUri) {
-        break;
-      }
-    } catch (err) {
-      const message =
-        err instanceof Error ? err.message : "Network error calling Meta OAuth";
-      console.error("[Meta Embedded Signup] Code exchange exception:", err);
-      return NextResponse.json(
-        {
-          error: `Failed to exchange Meta authorization code (tried redirect_uri=${JSON.stringify(
-            triedRedirectUris
-          )}): ${message}`,
-          step: "oauth_access_token",
-          tried_redirect_uris: triedRedirectUris,
-        },
-        { status: 500 }
-      );
+      lastStatus = tokenRes.status >= 400 && tokenRes.status < 500 ? 400 : 500;
+      lastMetaResponse = tokenJson ?? rawTokenBody;
     }
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : "Network error calling Meta OAuth";
+    console.error("[Meta Embedded Signup] Code exchange exception:", err);
+    return NextResponse.json(
+      {
+        error: `Failed to exchange Meta authorization code: ${message}`,
+        step: "oauth_access_token",
+      },
+      { status: 500 }
+    );
   }
 
   if (!accessToken) {
     console.error(
-      "[Meta Embedded Signup] All redirect_uri variants failed:",
+      "[Meta Embedded Signup] Code exchange failed:",
       JSON.stringify({
-        triedRedirectUris,
         lastStatus,
         lastMetaResponse,
       })
     );
     return NextResponse.json(
       {
-        error: `Meta OAuth token exchange failed (tried redirect_uri=${JSON.stringify(
-          triedRedirectUris
-        )}): ${lastMetaDetail}`,
+        error: `Meta OAuth token exchange failed: ${lastMetaDetail}`,
         step: "oauth_access_token",
-        tried_redirect_uris: triedRedirectUris,
         meta_response: lastMetaResponse,
       },
       { status: lastStatus }
@@ -444,6 +403,18 @@ export async function POST(request: NextRequest) {
     .maybeSingle();
   const isAlreadyRegistered =
     existingStoreChannel?.external_account_id === phoneNumberId;
+
+  if (!isAlreadyRegistered && !pin) {
+    return NextResponse.json(
+      {
+        error:
+          "A 6-digit WhatsApp two-step verification PIN is required to register this phone number with Cloud API.",
+        step: "phone_registration",
+        phone_number_id: phoneNumberId,
+      },
+      { status: 400 }
+    );
+  }
 
   if (!isAlreadyRegistered) {
     // Step 3: Register the business number for Cloud API using the customer's PIN.
