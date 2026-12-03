@@ -87,6 +87,7 @@ export function WhatsAppEmbeddedSignupButton({
   const hasHandledRedirectRef = useRef(false);
   const signupMessageHandlerRef =
     useRef<((event: MessageEvent) => void) | null>(null);
+  const signupAttemptCleanupRef = useRef<(() => void) | null>(null);
 
   const initializeFacebookSdk = useCallback(() => {
     const facebookSdk = window.FB;
@@ -118,11 +119,8 @@ export function WhatsAppEmbeddedSignupButton({
 
   useEffect(
     () => () => {
-      const handler = signupMessageHandlerRef.current;
-      if (handler) {
-        window.removeEventListener("message", handler);
-        signupMessageHandlerRef.current = null;
-      }
+      signupAttemptCleanupRef.current?.();
+      signupAttemptCleanupRef.current = null;
     },
     []
   );
@@ -254,12 +252,18 @@ export function WhatsAppEmbeddedSignupButton({
     let requestStarted = false;
     let attemptCancelled = false;
     let missingCodeTimeout: number | null = null;
+    let signupAttemptTimeout: number | null = null;
     let messageHandler: ((event: MessageEvent) => void) | null = null;
 
     const cleanupMessageListener = () => {
+      attemptCancelled = true;
       if (missingCodeTimeout !== null) {
         window.clearTimeout(missingCodeTimeout);
         missingCodeTimeout = null;
+      }
+      if (signupAttemptTimeout !== null) {
+        window.clearTimeout(signupAttemptTimeout);
+        signupAttemptTimeout = null;
       }
       if (messageHandler) {
         window.removeEventListener("message", messageHandler);
@@ -267,7 +271,11 @@ export function WhatsAppEmbeddedSignupButton({
           signupMessageHandlerRef.current = null;
         }
       }
+      if (signupAttemptCleanupRef.current === cleanupMessageListener) {
+        signupAttemptCleanupRef.current = null;
+      }
     };
+    signupAttemptCleanupRef.current = cleanupMessageListener;
 
     const failAttempt = (message: string) => {
       if (requestStarted || attemptCancelled) {
@@ -417,6 +425,10 @@ export function WhatsAppEmbeddedSignupButton({
 
     window.addEventListener("message", messageHandler);
     signupMessageHandlerRef.current = messageHandler;
+    signupAttemptTimeout = window.setTimeout(
+      () => failAttempt(copy.loginTimeoutError),
+      5 * 60 * 1000
+    );
 
     try {
       facebookSdk.login(
@@ -533,6 +545,12 @@ export function WhatsAppEmbeddedSignupButton({
             {isCompletingSetup ? copy.completingSetup : copy.loadingPopup}
           </span>
         </div>
+      )}
+
+      {isRedirecting && !isCompletingSetup && (
+        <p className="mt-2 text-xs leading-relaxed text-slate-500">
+          {copy.popupHint}
+        </p>
       )}
 
       {errorMessage && (

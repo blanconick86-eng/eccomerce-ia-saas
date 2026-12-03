@@ -860,6 +860,10 @@ export const translations = {
             connectBtn: "Conectar WhatsApp con Meta (1 clic)",
             reconnectBtn: "Reconectar WhatsApp con Meta (1 clic)",
             loadingPopup: "Abriendo Meta para autorizar WhatsApp...",
+            popupHint:
+              "Si no ves una ventana nueva, revisá si el navegador bloqueó los pop-ups. Dejá abierta esta página y presioná Finalizar en Meta.",
+            loginTimeoutError:
+              "Meta no respondió en 5 minutos. Permití los pop-ups para este sitio, cerrá cualquier ventana de Meta que siga abierta y volvé a intentar.",
             completingSetup:
               "Finalizando la autorización y guardando la conexión de WhatsApp...",
             successTitle: "¡WhatsApp Business conectado correctamente!",
@@ -1964,6 +1968,10 @@ export const translations = {
             connectBtn: "Connect WhatsApp with Meta (1-click)",
             reconnectBtn: "Reconnect WhatsApp with Meta (1-click)",
             loadingPopup: "Opening Meta to authorize WhatsApp...",
+            popupHint:
+              "If no new window appeared, check whether your browser blocked pop-ups. Keep this page open and click Finish in Meta.",
+            loginTimeoutError:
+              "Meta did not respond within 5 minutes. Allow pop-ups for this site, close any Meta window that is still open, and try again.",
             completingSetup:
               "Finishing authorization and saving the WhatsApp connection...",
             successTitle: "WhatsApp Business connected successfully!",
